@@ -12,6 +12,12 @@
   transition: background var(--duration-fast) var(--easing);
 }
 
+a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .button:disabled {
   cursor: not-allowed;
   opacity: 0.55;

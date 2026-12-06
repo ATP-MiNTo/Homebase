@@ -14,6 +14,15 @@ type Apps interface {
 	Approve(ctx context.Context, id, fingerprint string) error
 	ForgetApproval(ctx context.Context, id string) error
 	Reveal(ctx context.Context, id string) error
+	Start(ctx context.Context, id string) error
+	Stop(ctx context.Context, id string) error
+	Restart(ctx context.Context, id string) error
+	Logs(ctx context.Context, id string) ([]string, error)
+	ClearLogs(ctx context.Context, id string) error
+	Runs(ctx context.Context, id string) ([]gen.Run, error)
+	Tools(ctx context.Context) []gen.Tool
+	Orphans() []gen.Orphan
+	StopOrphans(ctx context.Context) error
 }
 
 // SettingsService reads and changes the settings. Invalid values are settings.InvalidError.

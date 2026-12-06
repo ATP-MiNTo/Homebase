@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0] - 2026-12-06
+
+- Start, Stop, Restart, Open and Details for each app: the app runs in its own process group or
+  Windows job, is checked until it answers, and stops with its whole process tree.
+- Apps are reached at `<id>.localhost:4300` through the proxy, with a "Starting" page until they
+  are up; apps with their own port are sent to it.
+- Live logs per app, kept for the last run, and the run history.
+- Quit dialog that stops every app, and a notice to stop apps left from an earlier run.
+- The start script no longer passes arguments through a shell on Windows.
+
 ## [0.2.0] - 2026-12-06
 
 - Apps folder watching: every folder in the apps folder is listed with its `homebase.json`

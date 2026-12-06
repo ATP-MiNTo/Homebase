@@ -6,12 +6,13 @@ A local web page that lists my web app projects and starts any of them in one cl
 
 ## Repo map
 
-Built in 0.2.0: M1 (server, page shell, security, scripts, CI) and M2 (apps folder, manifest,
-approval, list, settings).
+Built in 0.3.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
+approval, list, settings) and M3 (start, stop, health, logs, proxy, quit, leftover apps).
 
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.
 - `server/` - Go module. `cmd/homebase` (main), `internal/{api,auth,secrets,netguard,logging,store,
-  events,manifest,approval,update,proxyrules,registry,supervisor,gitops,settings}`.
+  events,manifest,approval,update,proxyrules,registry,supervisor,gitops,settings,proc,tools,proxy}`.
+  `internal/testutil/testapp` is the small app the process tests run.
 - `web/` - Vite + React + TypeScript page, TanStack Query, embedded into the binary.
   `src/theme` tokens, `src/ui` presentational components, `src/screens`, `src/api`.
 - `e2e/` - Playwright specs for boundary flows only.

@@ -46,3 +46,40 @@ export function problemOf(app: App): string | undefined {
       return app.message;
   }
 }
+
+/** States in which the app has a process or is about to. */
+export function isActive(app: App): boolean {
+  return (
+    app.state === 'updating' ||
+    app.state === 'building' ||
+    app.state === 'running' ||
+    app.state === 'stopping'
+  );
+}
+
+export function canStart(app: App): boolean {
+  return app.state === 'stopped' || app.state === 'failed';
+}
+
+/** The app's HomeBase address. A direct app is also opened here first: HomeBase shows
+ * "Starting" until it is up, then sends the browser to its own port. */
+export function proxyAddress(id: string): string {
+  // HomeBase's port is fixed: it never moves.
+  return `http://${id}.localhost:4300`;
+}
+
+const UPDATE: Record<string, string> = {
+  up_to_date: 'Up to date',
+  fast_forward: 'Updated',
+  return_to_branch: 'Back on its branch',
+  rollback: 'Last working version',
+  skip_offline: 'Not updated: offline',
+  skip_no_access: 'Not updated: no access to the repository',
+  skip_local_changes: 'Not updated: the folder has local changes',
+  skip_other_branch: 'Not updated: another branch is checked out',
+  skip_diverged: 'Not updated: local commits differ from the remote',
+};
+
+export function updateText(app: App): string | undefined {
+  return app.update ? UPDATE[app.update] : undefined;
+}

@@ -42,7 +42,8 @@ None.
 ## Rules and invariants
 
 - The server never trusts the page's idea of the app: it recomputes the fingerprint at approval.
-- Start is refused unless the stored fingerprint equals the current one (enforced in running, M3).
+- Start is refused unless the stored fingerprint equals the current one, at the click and again
+  right before the process starts (see [running.md](running.md)).
 - The fingerprint covers the command for the current OS only, so approving on one OS does not
   approve another OS's command.
 

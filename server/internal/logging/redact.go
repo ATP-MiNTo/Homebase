@@ -31,8 +31,9 @@ const tokenLen = 43
 // minScan is the length below which a string cannot hold any of the token shapes.
 const minScan = 20
 
-// scrub replaces the token-shaped substrings of s.
-func scrub(s string) string {
+// Scrub replaces the token-shaped substrings of s: GitHub tokens, JWTs and 43-character
+// base64url launch tokens. App log lines pass through it before they are stored or sent.
+func Scrub(s string) string {
 	if len(s) < minScan {
 		return s
 	}
@@ -65,7 +66,7 @@ func (r *redactingHandler) Enabled(ctx context.Context, l slog.Level) bool {
 }
 
 func (r *redactingHandler) Handle(ctx context.Context, rec slog.Record) error {
-	out := slog.NewRecord(rec.Time, rec.Level, scrub(rec.Message), rec.PC)
+	out := slog.NewRecord(rec.Time, rec.Level, Scrub(rec.Message), rec.PC)
 	rec.Attrs(func(a slog.Attr) bool {
 		if a, ok := redact(a); ok {
 			out.AddAttrs(a)
@@ -96,10 +97,10 @@ func redact(a slog.Attr) (slog.Attr, bool) {
 	}
 	switch a.Value.Kind() {
 	case slog.KindString:
-		a.Value = slog.StringValue(scrub(a.Value.String()))
+		a.Value = slog.StringValue(Scrub(a.Value.String()))
 	case slog.KindAny:
 		if err, ok := a.Value.Any().(error); ok && err != nil {
-			a.Value = slog.StringValue(scrub(err.Error()))
+			a.Value = slog.StringValue(Scrub(err.Error()))
 		}
 	case slog.KindGroup:
 		group := a.Value.Group()

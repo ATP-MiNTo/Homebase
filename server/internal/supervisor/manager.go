@@ -16,9 +16,11 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/approval"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/manifest"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proxyrules"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/registry"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/tools"
 )
 
 // Errors returned to the API.
@@ -40,6 +42,30 @@ type Store interface {
 	RecordSeen(ctx context.Context, seen []store.SeenApp) error
 	Approve(ctx context.Context, folder, fingerprint string) error
 	ForgetApproval(ctx context.Context, folder string) error
+	SetLastGood(ctx context.Context, folder, commit string) error
+	InsertRun(ctx context.Context, r store.Run) (int64, error)
+	MarkReady(ctx context.Context, id int64, at time.Time) error
+	EndRun(ctx context.Context, id int64, at time.Time, code *int) error
+	EndRuns(ctx context.Context, ids []int64, at time.Time) error
+	ListRuns(ctx context.Context, folder string) ([]store.Run, error)
+	OpenRuns(ctx context.Context) ([]store.Run, error)
+}
+
+// Topics sends log lines to the tabs that opened an app's log.
+type Topics interface {
+	HasTopic(topic string) bool
+	PublishTopic(topic, event string, payload any) error
+}
+
+// Tools checks an app's requires.
+type Tools interface {
+	Check(ctx context.Context, reqs []manifest.Requirement) error
+	List(ctx context.Context) []tools.Info
+}
+
+// Git reads the repository of an app.
+type Git interface {
+	Head(ctx context.Context, dir string) (string, error)
 }
 
 // Publisher sends SSE events.
@@ -57,11 +83,26 @@ type Config struct {
 	GOOS string
 	// Run starts helper commands such as the file manager; nil starts them for real.
 	Run func(*exec.Cmd) error
+
+	Topics Topics
+	Tools  Tools
+	Git    Git
+	// DataDir holds logs/<id>/last.log.
+	DataDir string
+
+	HealthInterval, HealthTimeout, HealthLimit, StopGrace time.Duration
 }
 
 // Manager is the in-memory app list, the only source of GET /api/apps.
 type Manager struct {
 	cfg Config
+	ctx context.Context //nolint:containedctx // the lifetime of every start
+	wg  sync.WaitGroup
+
+	logsMu sync.Mutex
+	logs   map[string]*logBuffer // by app id
+
+	orphans []store.Run
 
 	mu      sync.Mutex
 	appsDir string
@@ -73,6 +114,12 @@ type Manager struct {
 type app struct {
 	entry registry.Entry
 	state gen.AppState // runtime state; list states are derived in view
+	run   *run         // the current start, nil when stopped or failed
+
+	message   string
+	exitCode  *int
+	lastLines []string
+	update    gen.UpdateOutcome
 }
 
 // New loads the stored apps once and returns the manager.
@@ -80,11 +127,23 @@ func New(ctx context.Context, cfg Config) (*Manager, error) {
 	if cfg.GOOS == "" {
 		cfg.GOOS = runtime.GOOS
 	}
+	for _, d := range []struct {
+		v   *time.Duration
+		def time.Duration
+	}{{&cfg.HealthInterval, HealthInterval}, {&cfg.HealthTimeout, HealthTimeout}, {&cfg.HealthLimit, HealthLimit}, {&cfg.StopGrace, StopGrace}} {
+		if *d.v == 0 {
+			*d.v = d.def
+		}
+	}
 	rows, err := cfg.Store.LoadApps(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{cfg: cfg, apps: map[string]*app{}, rows: rows}, nil
+	m := &Manager{cfg: cfg, ctx: ctx, apps: map[string]*app{}, rows: rows, logs: map[string]*logBuffer{}}
+	if err := m.scanOrphans(ctx); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
 
 // Replace implements registry.Listener: the full list after a scan.
@@ -100,6 +159,12 @@ func (m *Manager) Replace(dir string, entries []registry.Entry) {
 		}
 		a.entry = e
 		next[e.Folder] = a
+	}
+	// A running app whose folder went away stays listed until it stops.
+	for folder, a := range m.apps {
+		if _, ok := next[folder]; !ok && a.busy() {
+			next[folder] = a
+		}
 	}
 	m.apps = next
 	m.recordSeen(entries)
@@ -127,13 +192,7 @@ func (m *Manager) Change(e registry.Entry, present bool) {
 	m.bump(events.Apps, nil)
 }
 
-func (a *app) busy() bool {
-	switch a.state {
-	case gen.Updating, gen.Building, gen.Running, gen.Stopping:
-		return true
-	}
-	return false
-}
+func (a *app) busy() bool { return a.run != nil }
 
 // recordSeen stores new folders and id changes in one transaction. The caller holds mu.
 func (m *Manager) recordSeen(entries []registry.Entry) {

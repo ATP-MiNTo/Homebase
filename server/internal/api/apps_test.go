@@ -32,6 +32,21 @@ func (f *fakeApps) Approve(_ context.Context, id, fp string) error {
 }
 func (f *fakeApps) ForgetApproval(context.Context, string) error { return f.err }
 func (f *fakeApps) Reveal(context.Context, string) error         { return f.err }
+func (f *fakeApps) Start(context.Context, string) error          { return f.err }
+func (f *fakeApps) Stop(context.Context, string) error           { return f.err }
+func (f *fakeApps) Restart(context.Context, string) error        { return f.err }
+func (f *fakeApps) Logs(context.Context, string) ([]string, error) {
+	return []string{"line"}, f.err
+}
+func (f *fakeApps) ClearLogs(context.Context, string) error { return f.err }
+func (f *fakeApps) Runs(context.Context, string) ([]gen.Run, error) {
+	return []gen.Run{{Id: 1, Port: 5000, Commit: "abc", Update: gen.None}}, f.err
+}
+func (f *fakeApps) Tools(context.Context) []gen.Tool {
+	return []gen.Tool{{Name: "git", InstallUrl: "https://git-scm.com/downloads"}}
+}
+func (f *fakeApps) Orphans() []gen.Orphan             { return []gen.Orphan{{RunId: 2, Folder: "one", Pid: 9}} }
+func (f *fakeApps) StopOrphans(context.Context) error { return f.err }
 
 type fakeSettings struct{ dir string }
 
@@ -123,9 +138,65 @@ func TestSettings(t *testing.T) {
 func TestAppsEndpointsWithoutServiceAre501(t *testing.T) {
 	r := newRig(t)
 	r.signIn(t)
-	for _, p := range []string{"/api/apps", "/api/settings"} {
+	for _, p := range []string{"/api/apps", "/api/settings", "/api/tools", "/api/orphans", "/api/apps/one/logs", "/api/apps/one/runs"} {
 		if w := r.do(t, req{path: p}); w.Code != http.StatusNotImplemented {
 			t.Errorf("%s: %d", p, w.Code)
 		}
+	}
+}
+
+func TestRunEndpoints(t *testing.T) {
+	apps := &fakeApps{version: 1}
+	r := newRig(t, func(c *api.Config) { c.Apps = apps })
+	r.signIn(t)
+	write := func(method, path string) (int, string) {
+		w := r.do(t, req{method: method, path: path, origin: api.HomeOrigin, csrf: r.csrf})
+		return w.Code, w.Body.String()
+	}
+	for _, p := range []string{"/api/apps/one/start", "/api/apps/one/stop", "/api/apps/one/restart"} {
+		if code, body := write(http.MethodPost, p); code != http.StatusAccepted {
+			t.Errorf("%s: %d %s", p, code, body)
+		}
+	}
+	if code, _ := write(http.MethodDelete, "/api/apps/one/logs"); code != 204 {
+		t.Errorf("clear logs %d", code)
+	}
+	if code, _ := write(http.MethodPost, "/api/orphans/stop"); code != 204 {
+		t.Errorf("stop orphans %d", code)
+	}
+	reads := map[string]string{
+		"/api/apps/one/logs": `"lines":["line"]`, "/api/apps/one/runs": `"commit":"abc"`,
+		"/api/tools": `"name":"git"`, "/api/orphans": `"pid":9`,
+	}
+	for p, want := range reads {
+		if w := r.do(t, req{path: p}); w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: %d %s", p, w.Code, w.Body)
+		}
+	}
+	apps.err = supervisor.ErrNotRunning
+	if code, body := write(http.MethodPost, "/api/apps/one/stop"); code != 409 || !strings.Contains(body, "not_running") {
+		t.Errorf("stop not running: %d %s", code, body)
+	}
+	apps.err = supervisor.ErrApprovalRequired
+	if code, body := write(http.MethodPost, "/api/apps/one/start"); code != 409 || !strings.Contains(body, "approval_required") {
+		t.Errorf("start unapproved: %d %s", code, body)
+	}
+	for _, p := range []string{"/api/apps/one/logs", "/api/apps/one/runs"} {
+		if w := r.do(t, req{path: p}); w.Code != 409 {
+			t.Errorf("%s error: %d", p, w.Code)
+		}
+	}
+	for _, p := range []string{"/api/apps/one/restart", "/api/apps/one/logs"} {
+		m := http.MethodPost
+		if strings.HasSuffix(p, "logs") {
+			m = http.MethodDelete
+		}
+		if code, _ := write(m, p); code != 409 {
+			t.Errorf("%s error: %d", p, code)
+		}
+	}
+	apps.err = errors.New("boom")
+	if code, _ := write(http.MethodPost, "/api/orphans/stop"); code != 500 {
+		t.Errorf("stop orphans failure %d", code)
 	}
 }

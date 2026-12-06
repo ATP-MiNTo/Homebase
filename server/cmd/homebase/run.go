@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -20,11 +21,13 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/gitops"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/logging"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/proxy"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/registry"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/secrets"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/settings"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/supervisor"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/tools"
 )
 
 // listenAddr is HomeBase's only address. The port is fixed: every app's browser data is tied to it.
@@ -113,11 +116,26 @@ func run(ctx context.Context, o options, e env) error {
 	if err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
-	apps, err := supervisor.New(ctx, supervisor.Config{Store: db, Publisher: hub, Log: log, Clock: e.clock})
+	git := &gitops.Git{}
+	apps, err := supervisor.New(ctx, supervisor.Config{
+		Store: db, Publisher: hub, Topics: hub, Log: log, Clock: e.clock,
+		Tools: tools.New(nil), Git: git, DataDir: dir,
+	})
 	if err != nil {
 		return fmt.Errorf("load apps: %w", err)
 	}
-	git := &gitops.Git{}
+	hub.SetSnapshot(apps.LogSnapshot)
+	// On quit, Ctrl+C or shutdown every app stops before HomeBase exits.
+	var stopOnce sync.Once
+	stopApps := func() {
+		stopOnce.Do(func() {
+			stopCtx, cancel := context.WithTimeout(context.Background(), 2*supervisor.StopGrace)
+			defer cancel()
+			apps.StopAll(stopCtx)
+			apps.Wait(5 * time.Second)
+		})
+	}
+	defer stopApps()
 	reg := registry.New(git.Origin, apps, log)
 	conf.SetWatcher(reg)
 	if err := reg.Start(ctx, conf.AppsDir()); err != nil {
@@ -131,6 +149,7 @@ func run(ctx context.Context, o options, e env) error {
 		Store:    db,
 		Apps:     apps,
 		Settings: conf,
+		Proxy:    proxy.New(apps, log),
 		Events:   hub,
 		Web:      webui.WebFS(),
 		Quit:     quit,
@@ -164,6 +183,7 @@ func run(ctx context.Context, o options, e env) error {
 		return fmt.Errorf("serve: %w", err)
 	case <-ctx.Done():
 	}
+	stopApps()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil {

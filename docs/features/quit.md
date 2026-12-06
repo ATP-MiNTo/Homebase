@@ -1,0 +1,50 @@
+# Quit and leftover apps
+
+Status: Built. PRD: [5.9](../PRD.md#59-quitting-homebase). Spec: [8.6](../TECH_SPEC.md#86-stop), [8.8](../TECH_SPEC.md#88-orphans). Related: [running.md](running.md).
+
+## Purpose
+
+Quit stops every app HomeBase started, then exits. Apps left running by an earlier HomeBase run
+that died are found at start and can be stopped from the page.
+
+## Data model
+
+- `runs` rows without `ended_at` are the candidates for leftovers.
+- API: `POST /api/quit` (202), `GET /api/orphans`, `POST /api/orphans/stop` (204).
+
+## Code map
+
+- [server/cmd/homebase/run.go](../../server/cmd/homebase/run.go) - on quit, Ctrl+C or shutdown,
+  `StopAll` runs before the HTTP server shuts down.
+- [server/internal/supervisor/lifecycle.go](../../server/internal/supervisor/lifecycle.go) -
+  `StopAll` stops every app in parallel and waits.
+- [server/internal/supervisor/runtime.go](../../server/internal/supervisor/runtime.go) -
+  `scanOrphans`, `Orphans`, `StopOrphans`.
+- [web/src/screens/QuitDialog.tsx](../../web/src/screens/QuitDialog.tsx) - the dialog;
+  [Home.tsx](../../web/src/screens/Home.tsx) shows the leftover notice.
+
+## Key flows
+
+1. Quit opens the dialog with the running apps; focus starts on Quit. Enter confirms; Esc or a
+   backdrop click cancels and focus returns to the Quit button.
+2. `POST /api/quit` answers 202, then cancels the root context; `run` calls `StopAll`, shuts the
+   server down and exits. The page shows that HomeBase stopped and closes its event stream.
+3. At start, `scanOrphans` reads every open run once: a live pid with the same start time is a
+   leftover; the rest are closed in one statement.
+4. "Stop leftover apps" ends each tree in parallel (`proc.StopGroup`: the process group on Unix,
+   `taskkill /T` on Windows) and closes their runs in one statement.
+
+## Outside calls
+
+None.
+
+## Rules and invariants
+
+- A pid is trusted only with its stored start time, so a reused pid is never stopped.
+- On Windows the Job Object ends the whole tree when HomeBase dies, so leftovers are rare there.
+
+## Tests
+
+- [server/internal/supervisor/lifecycle_test.go](../../server/internal/supervisor/lifecycle_test.go)
+  (`TestOrphansFromAnEarlierRun`)
+- [web/src/screens/Run.test.tsx](../../web/src/screens/Run.test.tsx) (quit dialog keys)

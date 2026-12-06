@@ -170,3 +170,9 @@ func StripUserinfo(origin string) string {
 	u.User = nil
 	return u.String()
 }
+
+// Head returns the commit checked out in dir.
+func (g *Git) Head(ctx context.Context, dir string) (string, error) {
+	out, err := g.run(ctx, runOpts{dir: dir, timeout: LocalTimeout}, "rev-parse", "HEAD")
+	return strings.TrimSpace(out), err
+}

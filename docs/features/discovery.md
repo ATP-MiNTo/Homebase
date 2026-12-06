@@ -59,8 +59,7 @@ None. Reading the origin runs local `git config`, no network.
 - `GET /api/apps` is served from memory; nothing touches disk or the database on a request.
 - Only `homebase.json` and `.git` changes inside an app root cause a read, so builds writing many
   files do not.
-- A folder is removed from the list only when it is not busy (updating, building, running or
-  stopping).
+- A folder is removed from the list only when it has no start in progress or running.
 - List states: no manifest is `not_set_up`, a manifest error is `invalid`, two folders with one id
   are both `duplicate_id`, an unapproved fingerprint is `needs_approval`.
 - An origin URL never carries credentials into the list, the fingerprint or logs.

@@ -25,8 +25,17 @@ function fail(message) {
   process.exit(1);
 }
 
-function tool(cmd, args, shell = false) {
-  const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', shell });
+/**
+ * pnpm is a .cmd shim on Windows, which Node only runs through cmd.exe. The arguments are fixed
+ * literals of this script, so they are passed to cmd.exe as is, without a shell option.
+ */
+function viaCmd(cmd, args) {
+  return isWindows && cmd === 'pnpm' ? ['cmd.exe', ['/d', '/s', '/c', cmd, ...args]] : [cmd, args];
+}
+
+function tool(name, list) {
+  const [cmd, args] = viaCmd(name, list);
+  const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8' });
   if (r.error || r.status !== 0) return null;
   return r.stdout.trim();
 }
@@ -59,7 +68,7 @@ function checkTools() {
     fail(`Node ${nodeWant} or newer is needed, found ${process.versions.node}.`);
   }
   // pnpm is a .cmd shim on Windows, which only runs through the command interpreter.
-  if (!tool('pnpm', ['--version'], isWindows)) {
+  if (!tool('pnpm', ['--version'])) {
     fail('pnpm is needed. Run "corepack enable" or see https://pnpm.io/installation');
   }
   return version;
@@ -104,9 +113,10 @@ export function sourceHash() {
   return h.digest('hex');
 }
 
-function step(label, cmd, args, cwd = root) {
+function step(label, name, list, cwd = root) {
   console.log(`==> ${label}`);
-  const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', shell: isWindows && cmd === 'pnpm' });
+  const [cmd, args] = viaCmd(name, list);
+  const r = spawnSync(cmd, args, { cwd, stdio: 'inherit' });
   if (r.status !== 0) fail(`${label} failed.`);
 }
 

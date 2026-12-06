@@ -101,9 +101,10 @@ const MAX_LOG_LINES = 5000;
 let stream: EventStream | null = null;
 
 /** Opens the page's one SSE connection and routes events into the query cache. */
-export function useLiveEvents(openLogs: string[]) {
+export function useLiveEvents(openLogs: string[], enabled = true) {
   const qc = useQueryClient();
   useEffect(() => {
+    if (!enabled) return;
     const s = new EventStream({
       apps: (e) => {
         const cached = qc.getQueryData<AppList>(keys.apps);
@@ -142,7 +143,7 @@ export function useLiveEvents(openLogs: string[]) {
       s.stop();
       stream = null;
     };
-  }, [qc]);
+  }, [qc, enabled]);
 
   const joined = useMemo(() => [...openLogs].sort().join(','), [openLogs]);
   useEffect(() => {

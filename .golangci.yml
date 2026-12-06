@@ -24,6 +24,15 @@ linters:
           - gosec
           - errcheck
           - bodyclose
+      # The test app and its builder run only in tests.
+      - path: internal/testutil/
+        linters:
+          - gosec
+      # Windows API calls pass pointers as uintptr by design.
+      - path: internal/proc/.*_windows\.go
+        linters:
+          - gosec
+        text: G103
 
 formatters:
   enable:
