@@ -16,18 +16,6 @@ func (h *handlers) SignOutGitHub(_ context.Context, _ gen.SignOutGitHubRequestOb
 	return nil, notImplemented()
 }
 
-func (h *handlers) ListApps(_ context.Context, _ gen.ListAppsRequestObject) (gen.ListAppsResponseObject, error) {
-	return nil, notImplemented()
-}
-
-func (h *handlers) ForgetApproval(_ context.Context, _ gen.ForgetApprovalRequestObject) (gen.ForgetApprovalResponseObject, error) {
-	return nil, notImplemented()
-}
-
-func (h *handlers) ApproveApp(_ context.Context, _ gen.ApproveAppRequestObject) (gen.ApproveAppResponseObject, error) {
-	return nil, notImplemented()
-}
-
 func (h *handlers) ClearLogs(_ context.Context, _ gen.ClearLogsRequestObject) (gen.ClearLogsResponseObject, error) {
 	return nil, notImplemented()
 }
@@ -37,10 +25,6 @@ func (h *handlers) GetLogs(_ context.Context, _ gen.GetLogsRequestObject) (gen.G
 }
 
 func (h *handlers) RestartApp(_ context.Context, _ gen.RestartAppRequestObject) (gen.RestartAppResponseObject, error) {
-	return nil, notImplemented()
-}
-
-func (h *handlers) RevealApp(_ context.Context, _ gen.RevealAppRequestObject) (gen.RevealAppResponseObject, error) {
 	return nil, notImplemented()
 }
 
@@ -81,14 +65,6 @@ func (h *handlers) ListOrphans(_ context.Context, _ gen.ListOrphansRequestObject
 }
 
 func (h *handlers) StopOrphans(_ context.Context, _ gen.StopOrphansRequestObject) (gen.StopOrphansResponseObject, error) {
-	return nil, notImplemented()
-}
-
-func (h *handlers) GetSettings(_ context.Context, _ gen.GetSettingsRequestObject) (gen.GetSettingsResponseObject, error) {
-	return nil, notImplemented()
-}
-
-func (h *handlers) PutSettings(_ context.Context, _ gen.PutSettingsRequestObject) (gen.PutSettingsResponseObject, error) {
 	return nil, notImplemented()
 }
 

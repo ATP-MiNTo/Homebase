@@ -31,10 +31,16 @@ type Problem struct {
 	Status int    `json:"status"`
 	Code   string `json:"code"`
 	Detail string `json:"detail,omitempty"`
+	Field  string `json:"field,omitempty"`
 }
 
 // WriteProblem writes an application/problem+json response.
 func WriteProblem(w http.ResponseWriter, status int, code, detail string) {
+	WriteProblemField(w, status, code, detail, "")
+}
+
+// WriteProblemField writes an application/problem+json response that names the field at fault.
+func WriteProblemField(w http.ResponseWriter, status int, code, detail, field string) {
 	h := w.Header()
 	h.Set("Content-Type", "application/problem+json")
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -45,6 +51,7 @@ func WriteProblem(w http.ResponseWriter, status int, code, detail string) {
 		Status: status,
 		Code:   code,
 		Detail: detail,
+		Field:  field,
 	})
 }
 

@@ -53,8 +53,6 @@ func main() {
 type options struct {
 	dataDir   string
 	noBrowser bool
-	// fake starts the in-process fake GitHub. The flag exists only in the e2e build.
-	fake bool
 }
 
 // extraFlags registers build-specific flags. The e2e build adds --fake.

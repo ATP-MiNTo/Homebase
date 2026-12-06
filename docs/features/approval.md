@@ -1,0 +1,54 @@
+# Approval
+
+Status: Built. PRD: [5.2](../PRD.md#52-trust-and-approval). Spec: [6](../TECH_SPEC.md#6-approval). Related: [discovery.md](discovery.md).
+
+## Purpose
+
+Nothing in an app folder runs until the owner has seen and approved exactly what will run. A
+change to the id, origin, start command for this OS or port asks again.
+
+## Data model
+
+- `apps.approved_fingerprint` and `apps.approved_at`.
+- `App.fingerprint`: SHA-256 hex of the canonical JSON of `{id, origin, command, port}`.
+- `App.approvalChanged`: true when an approval exists but no longer matches.
+- API: `POST /api/apps/{id}/approve {fingerprint}` (204), `DELETE /api/apps/{id}/approval` (204).
+  Errors: `unknown_app` 404, `duplicate_id` 409, `fingerprint_changed` 409.
+
+## Code map
+
+- [server/internal/approval/approval.go](../../server/internal/approval/approval.go) - pure
+  `Fingerprint` and `Approved`.
+- [server/internal/supervisor/manager.go](../../server/internal/supervisor/manager.go) -
+  `Manager.Approve` and `ForgetApproval`, the `needs_approval` state.
+- [server/internal/store/apps.go](../../server/internal/store/apps.go) - `Approve`,
+  `ForgetApproval`.
+- [web/src/screens/ApprovalDialog.tsx](../../web/src/screens/ApprovalDialog.tsx) - shows folder,
+  origin, branch, command and address; Approve sends the fingerprint that was shown.
+
+## Key flows
+
+1. A new or changed app is listed as `needs_approval` under "New, review before running".
+2. Review opens `ApprovalDialog` with the live app from the list; focus starts on Cancel.
+3. Approve posts the shown fingerprint. `Manager.Approve` recomputes the fingerprint and refuses
+   with `fingerprint_changed` when the app changed since; otherwise it stores it and publishes
+   `app-status`, and the app moves to Apps as `stopped`.
+4. Forget approval clears the stored fingerprint; the app needs review again.
+
+## Outside calls
+
+None.
+
+## Rules and invariants
+
+- The server never trusts the page's idea of the app: it recomputes the fingerprint at approval.
+- Start is refused unless the stored fingerprint equals the current one (enforced in running, M3).
+- The fingerprint covers the command for the current OS only, so approving on one OS does not
+  approve another OS's command.
+
+## Tests
+
+- [server/internal/approval/approval_test.go](../../server/internal/approval/approval_test.go)
+- [server/internal/supervisor/manager_test.go](../../server/internal/supervisor/manager_test.go)
+- [server/internal/api/apps_test.go](../../server/internal/api/apps_test.go)
+- [web/src/screens/Home.test.tsx](../../web/src/screens/Home.test.tsx)

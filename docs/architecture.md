@@ -54,12 +54,12 @@ flowchart LR
 | --- | --- | --- |
 | App shell, launch and session | [features/app-shell.md](features/app-shell.md) | Built |
 | Security middleware and Host routing | [features/security.md](features/security.md) | Built |
-| Storage and secrets | `features/storage.md` | Not built |
-| Apps folder and discovery | `features/discovery.md` | Not built |
-| Approval | `features/approval.md` | Not built |
+| Storage and secrets | [features/storage.md](features/storage.md) | Built |
+| Apps folder and discovery | [features/discovery.md](features/discovery.md) | Built |
+| Approval | [features/approval.md](features/approval.md) | Built |
 | Running apps | `features/running.md` | Not built |
 | Proxy and addresses | `features/proxy.md` | Not built |
 | Quit and leftover apps | `features/quit.md` | Not built |
 | Updating and rollback | `features/updating.md` | Not built |
 | GitHub sign-in and Add from GitHub | `features/github.md` | Not built |
-| Settings | `features/settings.md` | Not built |
+| Settings | [features/settings.md](features/settings.md) | Partial |

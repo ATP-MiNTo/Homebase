@@ -64,7 +64,8 @@ func (s *Store) EndRuns(ctx context.Context, ids []int64, at time.Time) error {
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	q := `UPDATE runs SET ended_at = ? WHERE ended_at IS NULL AND id IN (?` + strings.Repeat(",?", len(ids)-1) + `)`
+	// Only placeholders are joined into the statement; the ids are bound arguments.
+	q := `UPDATE runs SET ended_at = ? WHERE ended_at IS NULL AND id IN (?` + strings.Repeat(",?", len(ids)-1) + `)` //nolint:gosec // placeholders only
 	_, err := s.w.ExecContext(ctx, q, args...)
 	return err
 }

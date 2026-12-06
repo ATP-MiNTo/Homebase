@@ -18,9 +18,13 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/auth"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/gitops"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/logging"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/registry"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/secrets"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/settings"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/supervisor"
 )
 
 // listenAddr is HomeBase's only address. The port is fixed: every app's browser data is tied to it.
@@ -105,11 +109,28 @@ func run(ctx context.Context, o options, e env) error {
 	defer func() { _ = launcher.Close() }()
 
 	hub := events.NewHub(events.Options{Replay: []string{events.Apps}})
+	conf, err := settings.Load(ctx, db)
+	if err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+	apps, err := supervisor.New(ctx, supervisor.Config{Store: db, Publisher: hub, Log: log, Clock: e.clock})
+	if err != nil {
+		return fmt.Errorf("load apps: %w", err)
+	}
+	git := &gitops.Git{}
+	reg := registry.New(git.Origin, apps, log)
+	conf.SetWatcher(reg)
+	if err := reg.Start(ctx, conf.AppsDir()); err != nil {
+		return fmt.Errorf("watch apps folder %s: %w", conf.AppsDir(), err)
+	}
+
 	handler, err := api.New(api.Config{
 		Version:  e.version,
 		Sessions: sessions,
 		Launcher: launcher,
 		Store:    db,
+		Apps:     apps,
+		Settings: conf,
 		Events:   hub,
 		Web:      webui.WebFS(),
 		Quit:     quit,

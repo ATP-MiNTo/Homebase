@@ -66,7 +66,7 @@ func New(cfg Config) (http.Handler, error) {
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			var p *problemError
 			if errors.As(err, &p) {
-				mw.WriteProblem(w, p.status, p.code, p.detail)
+				mw.WriteProblemField(w, p.status, p.code, p.detail, p.field)
 				return
 			}
 			cfg.Log.ErrorContext(r.Context(), "handler failed", "err", err)

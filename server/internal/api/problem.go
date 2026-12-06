@@ -35,12 +35,17 @@ type problemError struct {
 	status int
 	code   string
 	detail string
+	field  string
 }
 
 func (e *problemError) Error() string { return fmt.Sprintf("%d %s %s", e.status, e.code, e.detail) }
 
 func problem(status int, code, detail string) error {
 	return &problemError{status: status, code: code, detail: detail}
+}
+
+func problemField(status int, code, detail, field string) error {
+	return &problemError{status: status, code: code, detail: detail, field: field}
 }
 
 func notImplemented() error {

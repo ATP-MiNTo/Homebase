@@ -45,7 +45,7 @@ func checkPathACL(path string) error {
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
 			continue
 		}
-		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)) //nolint:gosec // the SID starts at SidStart, as the Windows ACE layout defines
 		grants = append(grants, grant{sid: sid.String(), mask: uint32(ace.Mask)})
 	}
 	if others := strangers(grants, user.User.Sid.String(), system.String(), admins.String()); len(others) > 0 {

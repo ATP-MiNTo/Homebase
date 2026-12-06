@@ -74,7 +74,7 @@ func Open(dir string, rnd io.Reader, prompt Prompter, log *slog.Logger) (Store, 
 	kc := Keychain{}
 	err := kc.Probe()
 	if err == nil {
-		v, err := openKeychainVault(dir, kc, rnd, log)
+		v, err := openKeychainVault(dir, kc, rnd)
 		if err != nil {
 			return nil, "", err
 		}

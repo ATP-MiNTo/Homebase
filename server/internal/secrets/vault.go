@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"path/filepath"
 )
 
@@ -13,7 +12,7 @@ var ErrVaultKeyMissing = errors.New("the vault key is missing from the OS keycha
 
 // openKeychainVault opens the vault in dir, sealed with the key from the keychain. It creates
 // the key and the vault on first use.
-func openKeychainVault(dir string, kc Keychain, rnd io.Reader, log *slog.Logger) (*File, error) {
+func openKeychainVault(dir string, kc Keychain, rnd io.Reader) (*File, error) {
 	path := filepath.Join(dir, VaultFileName)
 	key, err := kc.Get(VaultKeyName)
 	switch {
