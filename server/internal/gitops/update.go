@@ -47,16 +47,29 @@ func (g *Git) Fetch(ctx context.Context, dir, origin, branch string) (update.Fet
 func (g *Git) State(ctx context.Context, dir, target string) (update.State, error) {
 	s := update.State{Target: target}
 	o := runOpts{dir: dir, timeout: LocalTimeout}
-	out, err := g.run(ctx, o, "status", "--porcelain=v1", "-z", "--untracked-files=normal")
+	// One status call gives the head commit, the branch and the changes (TECH_SPEC 7.1 reads them
+	// with three commands); rev-list then counts against origin/<target>.
+	out, err := g.run(ctx, o, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal")
 	if err != nil {
 		return s, err
 	}
-	s.Clean = out == ""
-	if out, err := g.run(ctx, o, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-		s.Branch = strings.TrimSpace(out)
+	s.Clean = true
+	for rec := range strings.SplitSeq(out, "\x00") {
+		switch {
+		case rec == "":
+		case strings.HasPrefix(rec, "# branch.oid "):
+			s.Head = strings.TrimPrefix(rec, "# branch.oid ")
+		case strings.HasPrefix(rec, "# branch.head "):
+			if b := strings.TrimPrefix(rec, "# branch.head "); b != "(detached)" {
+				s.Branch = b
+			}
+		case strings.HasPrefix(rec, "# "):
+		default:
+			s.Clean = false
+		}
 	}
-	if s.Head, err = g.Head(ctx, dir); err != nil {
-		return s, err
+	if s.Head == "" || s.Head == "(initial)" {
+		return s, errors.New("the clone has no commit")
 	}
 	out, err = g.run(ctx, o, "rev-list", "--left-right", "--count", "HEAD...refs/remotes/origin/"+target, "--")
 	if err != nil {

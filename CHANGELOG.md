@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.1] - 2026-12-06
+
+- A Start reads the clone's git state with two git commands instead of four.
+
 ## [0.6.0] - 2026-12-06
 
 - End-to-end tests: the `e2e` build gains `--fake`, a fake GitHub and an in-memory vault, and

@@ -11,7 +11,9 @@ runs the commit that last came up, and the next Start returns the folder to its 
 Differs from the spec: after `return_to_branch` the same start decides again and fast-forwards
 when the branch moved on, as 7.2 says ("then fast-forward"); the stored outcome is
 `return_to_branch`. The "Run last working version" offer lives in memory: it is not shown again
-after HomeBase restarts.
+after HomeBase restarts. `Git.State` reads the clean tree, branch and head with one
+`git status --porcelain=v2 --branch` instead of the three commands of 7.1, so a Start runs two git
+commands to read state, not four.
 
 ## Data model
 
