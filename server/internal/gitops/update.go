@@ -31,11 +31,38 @@ func classifyFetch(err error) update.FetchResult {
 	return update.FetchOffline
 }
 
-// Fetch runs `git fetch --no-tags origin <branch>`. The signed-in token is offered only to an
-// https://github.com origin. A failure is reported as a FetchResult, with the error for the log.
-func (g *Git) Fetch(ctx context.Context, dir, origin, branch string) (update.FetchResult, error) {
-	_, err := g.run(ctx, runOpts{dir: dir, timeout: NetworkTimeout, withAuth: IsGitHubHTTPS(origin)},
-		"fetch", "--no-tags", "origin", "--", branch)
+// Fetch runs `git fetch --no-tags -- <origin URL> +refs/heads/<branch>:refs/remotes/origin/<branch>`.
+// One read of the repository's own config gives the single remote.origin.url, which is fetched
+// directly: a remote name could resolve through .git/remotes or .git/branches to another URL. The
+// same read decides whether the signed-in token may be offered: only to an https://github.com
+// origin in a repository whose config has nothing but allowed keys. Any other key runs the fetch
+// hardened and without the token. No folder .git directory, no single origin URL, or an unreadable
+// config is a failure. A failure is reported as a FetchResult, with the error for the log. branch
+// is valid by manifest.ValidBranch.
+func (g *Git) Fetch(ctx context.Context, dir, branch string) (update.FetchResult, error) {
+	if ok, err := realGitDir(dir); err != nil || !ok {
+		return update.FetchNoAccess, errors.New("the folder's .git is not a directory, so nothing is fetched")
+	}
+	list, err := g.run(ctx, runOpts{dir: dir, timeout: LocalTimeout}, "config", "--local", "--list", "-z", "--includes")
+	if err != nil {
+		return update.FetchOffline, err
+	}
+	origin, ok, bad := tokenAllowed(list)
+	if origin == "" {
+		return update.FetchNoAccess, errors.New("the repository has no single remote.origin.url")
+	}
+	o := runOpts{dir: dir, timeout: NetworkTimeout}
+	switch {
+	case !ok:
+		o.harden = true
+		if g.Warn != nil {
+			g.Warn("fetch without the GitHub token: the repository config has a key that could redirect it", "key", bad)
+		}
+	case IsGitHubHTTPS(origin):
+		o.withAuth = true
+	}
+	_, err = g.run(ctx, o, "fetch", "--no-tags", "--no-recurse-submodules", "--", origin,
+		"+refs/heads/"+branch+":refs/remotes/origin/"+branch)
 	if err != nil {
 		return classifyFetch(err), err
 	}
@@ -49,7 +76,7 @@ func (g *Git) State(ctx context.Context, dir, target string) (update.State, erro
 	o := runOpts{dir: dir, timeout: LocalTimeout}
 	// One status call gives the head commit, the branch and the changes (TECH_SPEC 7.1 reads them
 	// with three commands); rev-list then counts against origin/<target>.
-	out, err := g.run(ctx, o, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal")
+	out, err := g.run(ctx, runOpts{dir: dir, timeout: LocalTimeout, noLock: true}, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal")
 	if err != nil {
 		return s, err
 	}
@@ -86,7 +113,7 @@ func (g *Git) State(ctx context.Context, dir, target string) (update.State, erro
 
 // Clean reports whether the working tree has no changes, untracked files included.
 func (g *Git) Clean(ctx context.Context, dir string) (bool, error) {
-	out, err := g.run(ctx, runOpts{dir: dir, timeout: LocalTimeout}, "status", "--porcelain=v1", "-z", "--untracked-files=normal")
+	out, err := g.run(ctx, runOpts{dir: dir, timeout: LocalTimeout, noLock: true}, "status", "--porcelain=v1", "-z", "--untracked-files=normal")
 	return out == "", err
 }
 
@@ -117,6 +144,6 @@ func (g *Git) Clone(ctx context.Context, owner, repo, dest string, progress func
 	}
 	origin := base + owner + "/" + repo + ".git"
 	_, err := g.run(ctx, runOpts{timeout: NetworkTimeout, withAuth: IsGitHubHTTPS(origin), stdout: progress},
-		"clone", "--no-tags", "--progress", "--", origin, dest)
+		"clone", "--no-tags", "--no-recurse-submodules", "--progress", "--", origin, dest)
 	return err
 }

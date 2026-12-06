@@ -135,7 +135,11 @@ func run(ctx context.Context, o options, e env) error {
 	httpClient := guard.Client()
 	ghAPI := &github.Client{HTTP: httpClient}
 	var endpoints auth.Endpoints
-	git := &gitops.Git{}
+	git := &gitops.Git{NoHooksDir: filepath.Join(dir, "no-hooks"), Warn: log.Warn}
+	if err := os.MkdirAll(git.NoHooksDir, 0o700); err != nil {
+		log.Warn("hooks stay off through a missing path", "err", err)
+		git.NoHooksDir = ""
+	}
 	if fk != nil {
 		ghAPI.APIBase, endpoints, git.CloneBase = fk.apiBase, fk.endpoints, fk.cloneBase
 	}
@@ -172,6 +176,9 @@ func run(ctx context.Context, o options, e env) error {
 	if err := reg.Start(ctx, conf.AppsDir()); err != nil {
 		return fmt.Errorf("watch apps folder %s: %w", conf.AppsDir(), err)
 	}
+	// Deferred after the database's Close, so it runs before it: no timer reads a folder and
+	// records it once the database is closed.
+	defer reg.Close()
 
 	addRepos := github.NewService(github.ServiceConfig{API: ghAPI, Tokens: signIn, Git: git, Publish: hub,
 		AppsDir: conf.AppsDir, TempDir: registry.TempDir, Clock: e.clock, Log: log, Event: events.Clone, Base: ctx})

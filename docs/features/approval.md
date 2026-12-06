@@ -10,7 +10,10 @@ change to the id, origin, start command for this OS or port asks again.
 ## Data model
 
 - `apps.approved_fingerprint` and `apps.approved_at`.
-- `App.fingerprint`: SHA-256 hex of the canonical JSON of `{id, origin, command, port}`.
+- `App.fingerprint`: SHA-256 hex of the canonical JSON of `{id, folder, origin, command, port}`, where `folder` is the
+  absolute cleaned path of the app folder, so a different folder with the same id, origin and
+  command is not approved. Adding `folder` invalidated approvals stored before it (acceptable
+  before release; apps are approved again once).
 - `App.approvalChanged`: true when an approval exists but no longer matches.
 - API: `POST /api/apps/{id}/approve {fingerprint}` (204), `DELETE /api/apps/{id}/approval` (204).
   Errors: `unknown_app` 404, `duplicate_id` 409, `fingerprint_changed` 409.
@@ -24,7 +27,8 @@ change to the id, origin, start command for this OS or port asks again.
 - [server/internal/store/apps.go](../../server/internal/store/apps.go) - `Approve`,
   `ForgetApproval`.
 - [web/src/screens/ApprovalDialog.tsx](../../web/src/screens/ApprovalDialog.tsx) - shows folder,
-  origin, branch, command and address; Approve sends the fingerprint that was shown.
+  origin, branch, command and address; Approve sends the fingerprint that was shown. The command
+  is shown as one chip per argument, so argument boundaries stay visible.
 
 ## Key flows
 

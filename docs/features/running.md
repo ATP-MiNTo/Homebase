@@ -61,7 +61,10 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
 5. The process ends: the run gets its exit code; a stop gives `stopped`; exit 0 gives `stopped`
    with the code; anything else `failed` with the last 50 lines. A proxied app that ended before it
    was ready because another program took its port starts once more on a new port.
-6. Stop: `stopping`, then `Process.Stop`; a start still checking tools is cancelled.
+6. Stop: `stopping`, then `Process.Stop`; a start still updating or checking tools is cancelled.
+   Git writes of the update (`FastForward`, `Checkout`, `CheckoutDetach`) run on a context that
+   Stop does not cancel, so git is never killed mid-write and leaves no `index.lock`; the start
+   ends as stopped right after the write. A fetch is cancelled at once.
 
 ## Outside calls
 
@@ -76,7 +79,17 @@ None. Tool versions run local commands once per HomeBase run.
   reach it.
 - Health checks run at most once per second per starting app and stop once it is up.
 - Log lines are scrubbed of token shapes before they are kept, written or sent; they are sent only
-  to tabs that opened that app's log.
+  to tabs that opened that app's log. A tab's first log frame is a snapshot that also takes the
+  unsent lines, so they are not sent twice.
+- `events.Hub.Subscribe` builds snapshots without holding the hub lock (the snapshot takes the
+  manager's lock, and the manager publishes while holding it). The subscriber is registered first
+  and holds live frames until the snapshot is queued, so order is replay, snapshot, live. A line
+  published just before the snapshot may appear in both; the snapshot resets the panel.
+- A run keeps the manifest that started it. A folder whose `homebase.json` changes or breaks while
+  the app runs does not affect the run; Stop, Route, logs and quit find a busy app by its run,
+  before any other folder that claims its id. `StopAll` goes by runs, so no app is left running at
+  quit. The folder's new entry is applied at once (the update flow depends on it) and governs the
+  next start.
 
 ## Tests
 

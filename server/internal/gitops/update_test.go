@@ -42,9 +42,9 @@ func clone(t *testing.T, origin string) string {
 }
 
 // decide fetches, reads the state and decides, as the supervisor does.
-func decide(t *testing.T, g *Git, dir, origin, rollback string) (update.Outcome, update.State) {
+func decide(t *testing.T, g *Git, dir, rollback string) (update.Outcome, update.State) {
 	t.Helper()
-	res, _ := g.Fetch(context.Background(), dir, origin, "main")
+	res, _ := g.Fetch(context.Background(), dir, "main")
 	s, err := g.State(context.Background(), dir, "main")
 	if err != nil && res == update.FetchOK {
 		t.Fatal(err)
@@ -59,13 +59,13 @@ func TestUpdateOutcomesAgainstRealRepositories(t *testing.T) {
 	origin, pusher := remote(t)
 	dir := clone(t, origin)
 
-	if o, _ := decide(t, g, dir, origin, ""); o != update.UpToDate {
+	if o, _ := decide(t, g, dir, ""); o != update.UpToDate {
 		t.Fatalf("fresh clone: %s", o)
 	}
 
 	newest := commit(t, pusher, "b.txt", "2")
 	run(t, pusher, "push", "-q", "origin", "main")
-	o, s := decide(t, g, dir, origin, "")
+	o, s := decide(t, g, dir, "")
 	if o != update.FastForward || s.Behind != 1 || s.Ahead != 0 || s.Branch != "main" || !s.Clean {
 		t.Fatalf("behind: %s %+v", o, s)
 	}
@@ -80,7 +80,7 @@ func TestUpdateOutcomesAgainstRealRepositories(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if o, _ := decide(t, g, dir, origin, ""); o != update.SkipLocal {
+	if o, _ := decide(t, g, dir, ""); o != update.SkipLocal {
 		t.Fatalf("untracked: %s", o)
 	}
 	if clean, _ := g.Clean(ctx, dir); clean {
@@ -93,10 +93,10 @@ func TestUpdateOutcomesAgainstRealRepositories(t *testing.T) {
 	if err := g.CheckoutDetach(ctx, dir, first); err != nil {
 		t.Fatal(err)
 	}
-	if o, _ := decide(t, g, dir, origin, first); o != update.ReturnToBranch {
+	if o, _ := decide(t, g, dir, first); o != update.ReturnToBranch {
 		t.Fatalf("detached at rollback: %s", o)
 	}
-	if o, _ := decide(t, g, dir, origin, ""); o != update.SkipOtherBranch {
+	if o, _ := decide(t, g, dir, ""); o != update.SkipOtherBranch {
 		t.Fatalf("detached elsewhere: %s", o)
 	}
 	if err := g.Checkout(ctx, dir, "main"); err != nil {
@@ -107,7 +107,7 @@ func TestUpdateOutcomesAgainstRealRepositories(t *testing.T) {
 	commit(t, dir, "local.txt", "l")
 	commit(t, pusher, "c.txt", "3")
 	run(t, pusher, "push", "-q", "origin", "main")
-	if o, s := decide(t, g, dir, origin, ""); o != update.SkipDiverged || s.Ahead != 1 || s.Behind != 1 {
+	if o, s := decide(t, g, dir, ""); o != update.SkipDiverged || s.Ahead != 1 || s.Behind != 1 {
 		t.Fatalf("diverged: %s %+v", o, s)
 	}
 	if err := g.FastForward(ctx, dir, "main"); err == nil {
@@ -116,7 +116,7 @@ func TestUpdateOutcomesAgainstRealRepositories(t *testing.T) {
 
 	// Another branch.
 	run(t, dir, "checkout", "-q", "-b", "feature")
-	if o, _ := decide(t, g, dir, origin, ""); o != update.SkipOtherBranch {
+	if o, _ := decide(t, g, dir, ""); o != update.SkipOtherBranch {
 		t.Fatalf("other branch: %s", o)
 	}
 }
@@ -126,7 +126,7 @@ func TestFetchFailures(t *testing.T) {
 	origin, _ := remote(t)
 	dir := clone(t, origin)
 	run(t, dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
-	res, err := g.Fetch(context.Background(), dir, "", "main")
+	res, err := g.Fetch(context.Background(), dir, "main")
 	if err == nil || res == update.FetchOK {
 		t.Fatalf("missing origin: %v %v", res, err)
 	}

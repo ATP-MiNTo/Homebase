@@ -47,6 +47,20 @@ None.
 - Response headers of TECH_SPEC 11.4 on HomeBase's own responses; `Cache-Control: no-store` on
   `/api/*` and `/events`. The page build has no inline script or style (checked by
   `web/scripts/check-inline.mjs`).
+- Git gets the GitHub token only through askpass for one command, and only for the exact
+  `https://github.com` prompts (see [github.md](github.md)). Every git command runs with repository hooks off (`core.hooksPath` set to an empty
+  directory) and `core.fsmonitor=false`, so nothing in a repository runs with the token or before approval is checked again.
+- The app folder's `.git/config` is untrusted. A fetch reads it once and offers the token only
+  when every key is on an allowlist and `remote.origin.url` is a single `https://github.com/` URL;
+  otherwise it runs hardened (all transports but https off, no submodules) without the token. The fetch uses
+  the checked URL, and no git runs in a folder whose `.git` is not a directory (a network share
+  could be reached before approval). The `-c http.*` overrides do not beat URL-scoped keys, so the
+  allowlist read right before the fetch is the protection; a leftover process of the app's earlier
+  run could rewrite `.git/config` between the read and the fetch (accepted: it runs as the user),
+  and smudge filters in the repository config still run on merge and checkout after approval
+  (accepted: approved app code runs as the user). See [github.md](github.md). `homebase` acts as the askpass helper only when `HOMEBASE_GIT_TOKEN` is
+  set and its one argument is a `Username for ` or `Password for ` prompt. `git status` calls use
+  `--no-optional-locks`.
 
 ## Tests
 

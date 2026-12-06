@@ -226,11 +226,7 @@ func (s *Service) run(owner, repo, tmp, dest string) {
 	}
 	err := s.cfg.Git.Clone(s.cfg.Base, owner, repo, tmp, progress)
 	if err == nil {
-		if _, serr := os.Lstat(dest); serr == nil {
-			err = ErrFolderExists
-		} else {
-			err = os.Rename(tmp, dest)
-		}
+		err = moveNoReplace(tmp, dest)
 	}
 	if err != nil {
 		if rerr := os.RemoveAll(tmp); rerr != nil {

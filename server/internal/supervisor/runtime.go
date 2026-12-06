@@ -63,7 +63,8 @@ func (m *Manager) LogSnapshot(id string) (string, any, bool) {
 	if err != nil {
 		return "", nil, false
 	}
-	return events.Log, map[string]any{"id": id, "lines": m.logsOf(id).all(), "reset": true}, true
+	// The unsent tail is left out; the next flush delivers it to every panel.
+	return events.Log, map[string]any{"id": id, "lines": m.logsOf(id).snapshot(), "reset": true}, true
 }
 
 // ClearLogs empties the kept lines of app id and tells the open log panels.
@@ -148,6 +149,9 @@ func (m *Manager) Route(id string) Route {
 		return Route{}
 	}
 	man := a.entry.Manifest
+	if a.run != nil {
+		man = a.run.man
+	}
 	r := Route{Known: true, Name: man.Name, State: m.view(a, m.idCounts()).State, Direct: man.Port > 0}
 	approved := approval.Approved(m.rows[a.entry.Folder].ApprovedFingerprint, m.fingerprint(a))
 	if approved && a.run != nil && a.run.ready && r.State == gen.Running {

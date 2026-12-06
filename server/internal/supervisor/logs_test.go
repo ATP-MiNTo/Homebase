@@ -88,3 +88,26 @@ func TestLogFileCap(t *testing.T) {
 		t.Fatal("no limit mark")
 	}
 }
+
+func TestSnapshotLeavesPendingForTheFlush(t *testing.T) {
+	b := newLogBuffer(filepath.Join(t.TempDir(), "logs", "a", "last.log"))
+	b.reset()
+	b.add("one")
+	b.add("two")
+	b.add("three")
+	if got := b.takePending(); len(got) != 3 {
+		t.Fatalf("pending %v", got)
+	}
+	b.add("four")
+	b.add("five")
+	if got := b.snapshot(); len(got) != 3 || got[2] != "three" {
+		t.Fatalf("snapshot %v", got)
+	}
+	if p := b.takePending(); len(p) != 2 || p[0] != "four" || p[1] != "five" {
+		t.Fatalf("the snapshot took the pending lines: %v", p)
+	}
+	if got := b.snapshot(); len(got) != 5 {
+		t.Fatalf("snapshot after the flush %v", got)
+	}
+	b.close()
+}

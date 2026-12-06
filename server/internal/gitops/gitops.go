@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -27,11 +28,18 @@ const TokenEnv = "HOMEBASE_GIT_TOKEN" //nolint:gosec // variable name, not a cre
 type Git struct {
 	// Exe is the git program; "git" when empty.
 	Exe string
-	// Askpass is the path of the homebase binary, which answers git's prompts through its
-	// git-askpass mode. Empty disables token use.
+	// Askpass is the path of the homebase binary. Git runs it as GIT_ASKPASS with the prompt as its
+	// only argument and HOMEBASE_GIT_TOKEN set, and it answers the github.com prompts. Empty
+	// disables token use.
 	Askpass string
+	// NoHooksDir is an empty directory used as core.hooksPath, so repository hooks never run in
+	// a command that holds the token or that runs before an update is approved. When empty, a
+	// path that does not exist is used, which git also treats as "no hooks".
+	NoHooksDir string
 	// Token returns the GitHub token when signed in, or "".
 	Token func(ctx context.Context) string
+	// Warn logs a refused token, with the config key and never a value; nil logs nothing.
+	Warn func(msg string, args ...any)
 	// CloneBase is where Clone finds repositories: "https://github.com/" when empty. Tests and the
 	// e2e build point it at a folder of bare repositories.
 	CloneBase string
@@ -82,7 +90,10 @@ func IsGitHubHTTPS(origin string) bool {
 type runOpts struct {
 	dir      string
 	timeout  time.Duration
-	withAuth bool
+	withAuth bool              // GitHub over https: hardened, and the token is offered when signed in
+	harden   bool              // hardened without the token
+	noLock   bool              // read-only status: no --no-optional-locks index.lock left by a cancel
+	stdin    string            // standard input, when not empty
 	stdout   func(line string) // streams stderr progress lines when set
 }
 
@@ -93,17 +104,45 @@ func (g *Git) exe() string {
 	return "git"
 }
 
+// noHooksPath is the core.hooksPath that disables hooks.
+func (g *Git) noHooksPath() string {
+	if g.NoHooksDir != "" {
+		return g.NoHooksDir
+	}
+	return filepath.Join(os.TempDir(), "homebase-no-hooks-dir-that-does-not-exist")
+}
+
+// authConfig is set on every hardened or token command, so repository config cannot turn on a
+// maintenance job, nor point git at another proxy, CA, transport or submodule. The repository's own
+// config is checked first (tokenAllowed); this is the second layer. Git's -c http.* settings do
+// not beat URL-scoped keys (http.<url>.*), so the allowlist read is the real protection there.
+var authConfig = []string{
+	"-c", "credential.helper=", // no helper saves the token; askpass answers the prompt
+	"-c", "credential.useHttpPath=false",
+	"-c", "http.sslVerify=true", "-c", "http.proxy=", "-c", "http.sslCAInfo=",
+	"-c", "gc.auto=0", "-c", "maintenance.auto=false",
+	"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ext.allow=never",
+	"-c", "protocol.file.allow=never", "-c", "protocol.ssh.allow=never", "-c", "protocol.git.allow=never",
+	"-c", "submodule.recurse=false", "-c", "fetch.recurseSubmodules=false",
+}
+
 func (g *Git) run(ctx context.Context, o runOpts, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
-	full := make([]string, 0, len(args)+6)
+	full := make([]string, 0, len(args)+24)
 	env := Env(os.Environ())
+	// Every command: no repository hook and no fsmonitor program, whatever the repository config says.
+	full = append(full, "-c", "core.hooksPath="+g.noHooksPath(), "-c", "core.fsmonitor=false")
+	if o.withAuth || o.harden {
+		full = append(full, authConfig...)
+	}
 	if o.withAuth && g.Askpass != "" && g.Token != nil {
 		if tok := g.Token(ctx); tok != "" {
-			// An empty helper list means no helper saves the token, and askpass answers the prompt.
-			full = append(full, "-c", "credential.helper=")
 			env = append(env, "GIT_ASKPASS="+g.Askpass, TokenEnv+"="+tok)
 		}
+	}
+	if o.noLock {
+		full = append(full, "--no-optional-locks")
 	}
 	if o.dir != "" {
 		full = append(full, "-C", o.dir)
@@ -111,6 +150,9 @@ func (g *Git) run(ctx context.Context, o runOpts, args ...string) (string, error
 	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, g.exe(), full...) //nolint:gosec // fixed program, arguments built by this package
 	cmd.Env = env
+	if o.stdin != "" {
+		cmd.Stdin = strings.NewReader(o.stdin)
+	}
 	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -153,9 +195,24 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Origin returns the URL of remote origin, or "" when there is none.
+// realGitDir reports whether dir/.git is a real directory. A .git file (gitdir: //host/share) or
+// a symlink can point git at a network share, and on Windows reaching it leaks credentials, so no
+// git command runs in such a folder. An error is returned when .git cannot be read at all.
+func realGitDir(dir string) (bool, error) {
+	fi, err := os.Lstat(filepath.Join(dir, ".git"))
+	if err != nil {
+		return false, err
+	}
+	return fi.Mode().IsDir(), nil
+}
+
+// Origin returns the URL of remote origin, or "" when there is none, more than one, or .git is not
+// a real directory.
 func (g *Git) Origin(ctx context.Context, dir string) (string, error) {
-	out, err := g.run(ctx, runOpts{dir: dir, timeout: LocalTimeout}, "config", "--get", "remote.origin.url")
+	if ok, err := realGitDir(dir); err != nil || !ok {
+		return "", err
+	}
+	out, err := g.run(ctx, runOpts{dir: dir, timeout: LocalTimeout}, "config", "--get-all", "remote.origin.url")
 	if err != nil {
 		var ge *Error
 		var exit *exec.ExitError
@@ -164,7 +221,78 @@ func (g *Git) Origin(ctx context.Context, dir string) (string, error) {
 		}
 		return "", err
 	}
-	return StripUserinfo(strings.TrimSpace(out)), nil
+	if vals := strings.Fields(out); len(vals) == 1 {
+		return StripUserinfo(vals[0]), nil
+	}
+	return "", nil
+}
+
+// allowedKeys are the repository config keys a clone made by git has, plus user and pull settings.
+// Any other key (url.*, http.*, protocol.*, include*, credential.*, submodule.*, core.sshCommand,
+// remote.*.proxy and so on) can send the token somewhere else, so the fetch runs without it.
+var allowedKeys = map[string]bool{
+	"core.repositoryformatversion": true, "core.filemode": true, "core.bare": true,
+	"core.logallrefupdates": true, "core.ignorecase": true, "core.precomposeunicode": true,
+	"core.symlinks": true, "core.autocrlf": true, "core.eol": true, "core.safecrlf": true,
+	"core.longpaths": true, "extensions.objectformat": true, "user.name": true, "user.email": true,
+	"pull.rebase": true, "pull.ff": true, "init.defaultbranch": true,
+}
+
+// normKey lower-cases the section and the final key name of a config key and keeps the subsection
+// as written: remote names are case-sensitive, so remote.ORIGIN.url is not remote.origin.url.
+func normKey(key string) string {
+	first, last := strings.Index(key, "."), strings.LastIndex(key, ".")
+	if first < 0 || first == last {
+		return strings.ToLower(key)
+	}
+	return strings.ToLower(key[:first]) + key[first:last] + "." + strings.ToLower(key[last+1:])
+}
+
+// keyAllowed reports whether a normalized config key is on the allowlist.
+func keyAllowed(key string) bool {
+	if allowedKeys[key] {
+		return true
+	}
+	first, last := strings.Index(key, "."), strings.LastIndex(key, ".")
+	if first == last { // no subsection, so not remote.<name>.<key> or branch.<name>.<key>
+		return false
+	}
+	sec, name := key[:first], key[last+1:]
+	switch sec {
+	case "remote":
+		return name == "url" || name == "fetch" || name == "pushurl"
+	case "branch":
+		return name == "remote" || name == "merge" || name == "rebase"
+	}
+	return false
+}
+
+// tokenAllowed decides from `git config --local --list -z --includes` whether the token may be
+// offered: every key must be allowed. It returns remote.origin.url when it is set exactly once
+// (else "", also when refused), whether the token may be offered, and the offending key when refused. Setting
+// remote.origin.url more than once is refused.
+func tokenAllowed(list string) (origin string, ok bool, badKey string) {
+	n := 0
+	for rec := range strings.SplitSeq(list, "\x00") {
+		key, val, _ := strings.Cut(rec, "\n")
+		key = normKey(key)
+		if key == "" {
+			continue
+		}
+		if !keyAllowed(key) && badKey == "" {
+			badKey = key
+		}
+		if key == "remote.origin.url" {
+			origin, n = val, n+1
+		}
+	}
+	if n > 1 {
+		origin = ""
+		if badKey == "" {
+			badKey = "remote.origin.url"
+		}
+	}
+	return origin, badKey == "", badKey
 }
 
 // StripUserinfo removes a user name or token from an origin URL, so it is never shown or stored.

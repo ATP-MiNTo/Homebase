@@ -32,7 +32,7 @@ func (fakeTools) List(context.Context) []tools.Info {
 type fakeGit struct{}
 
 func (fakeGit) Head(context.Context, string) (string, error) { return "c0ffee", nil }
-func (fakeGit) Fetch(context.Context, string, string, string) (update.FetchResult, error) {
+func (fakeGit) Fetch(context.Context, string, string) (update.FetchResult, error) {
 	return update.FetchOffline, errors.New("offline")
 }
 func (fakeGit) State(context.Context, string, string) (update.State, error) {
@@ -343,6 +343,7 @@ func TestClearLogsAndSnapshot(t *testing.T) {
 	if a.ExitCode == nil || *a.ExitCode != 0 {
 		t.Fatalf("clean exit %+v", a)
 	}
+	r.m.logsOf("app").takePending() // the flush a panel would have received
 	ev, payload, ok := r.m.LogSnapshot("app")
 	if !ok || ev != "log" || len(payload.(map[string]any)["lines"].([]string)) == 0 {
 		t.Fatalf("snapshot %v %v", ev, payload)
@@ -421,5 +422,93 @@ func TestAppEnvDropsHomeBaseVariables(t *testing.T) {
 	want := "PATH=/bin HOMEBASEX=1 HOMEBASE=1 HOMEBASE_URL=http://a.localhost:4300"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("%v", got)
+	}
+}
+
+// A folder whose homebase.json breaks (or whose id is claimed by another folder) while the app
+// runs must not panic the manager or make the app impossible to stop.
+func TestBusyAppSurvivesBrokenManifestAndDuplicateID(t *testing.T) {
+	r := newRig(t)
+	r.add(t, "web", 0)
+	ctx := context.Background()
+	if err := r.m.Start(ctx, "web"); err != nil {
+		t.Fatal(err)
+	}
+	r.wait(t, "web", gen.Running)
+
+	r.m.Change(registry.Entry{Folder: "web", HasManifest: true, Err: &manifest.Error{Field: "start", Code: "bad", Message: "bad"}}, true)
+	dup := entry("other", "web")
+	r.m.Change(dup, true)
+	if names := r.m.Running(); len(names) != 1 || names[0] != "App web" {
+		t.Fatalf("running %v", names)
+	}
+	if rt := r.m.Route("web"); !rt.Known || rt.Name != "App web" {
+		t.Fatalf("route %+v", rt)
+	}
+	if err := r.m.Stop(ctx, "web"); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	r.wait(t, "web", gen.Invalid)
+}
+
+func TestStopAllStopsAppWithBrokenManifest(t *testing.T) {
+	r := newRig(t)
+	r.add(t, "web", 0)
+	ctx := context.Background()
+	if err := r.m.Start(ctx, "web"); err != nil {
+		t.Fatal(err)
+	}
+	r.wait(t, "web", gen.Running)
+	r.m.Change(registry.Entry{Folder: "web", HasManifest: true, Err: &manifest.Error{Field: "start", Code: "bad", Message: "bad"}}, true)
+	sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	r.m.StopAll(sctx)
+	if sctx.Err() != nil {
+		t.Fatal("StopAll did not finish")
+	}
+	if names := r.m.Running(); len(names) != 0 {
+		t.Fatalf("still running %v", names)
+	}
+}
+
+// Stop during an update cancels the context; the git write that is already underway must not see
+// it, or killing git would leave index.lock behind.
+type ffGit struct {
+	fakeGit
+	cancel     func()
+	writeCtxOK bool
+}
+
+func (g *ffGit) Fetch(context.Context, string, string) (update.FetchResult, error) {
+	return update.FetchOK, nil
+}
+func (g *ffGit) State(context.Context, string, string) (update.State, error) {
+	return update.State{Clean: true, Branch: "main", Target: "main", Behind: 1}, nil
+}
+func (g *ffGit) FastForward(ctx context.Context, _, _ string) error {
+	g.cancel() // Stop arrives while git runs
+	g.writeCtxOK = ctx.Err() == nil
+	return nil
+}
+
+func TestStopDuringUpdateDoesNotCancelGitWrite(t *testing.T) {
+	g := &ffGit{}
+	r := newRig(t, func(c *Config) { c.Git = g })
+	r.add(t, "web", 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	g.cancel = cancel
+	r.m.mu.Lock()
+	a := r.m.apps["web"]
+	a.run = &run{man: a.entry.Manifest, cancel: cancel, done: make(chan struct{})}
+	r.m.mu.Unlock()
+	_, err := r.m.runUpdate(ctx, "web", t.TempDir(), "main", "")
+	r.m.mu.Lock()
+	a.run = nil
+	r.m.mu.Unlock()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
+	}
+	if !g.writeCtxOK {
+		t.Fatal("FastForward saw the cancelled context")
 	}
 }

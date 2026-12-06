@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
@@ -68,7 +69,7 @@ type Tools interface {
 // Git reads and updates the repository of an app.
 type Git interface {
 	Head(ctx context.Context, dir string) (string, error)
-	Fetch(ctx context.Context, dir, origin, branch string) (update.FetchResult, error)
+	Fetch(ctx context.Context, dir, branch string) (update.FetchResult, error)
 	State(ctx context.Context, dir, target string) (update.State, error)
 	Clean(ctx context.Context, dir string) (bool, error)
 	FastForward(ctx context.Context, dir, branch string) error
@@ -301,7 +302,11 @@ func (m *Manager) fingerprint(a *app) string {
 	if man == nil {
 		return ""
 	}
-	return approval.Fingerprint(approval.Input{ID: man.ID, Origin: a.entry.Origin, Command: m.command(a), Port: man.Port})
+	folder := filepath.Join(m.appsDir, a.entry.Folder)
+	if abs, err := filepath.Abs(folder); err == nil {
+		folder = abs
+	}
+	return approval.Fingerprint(approval.Input{ID: man.ID, Folder: folder, Origin: a.entry.Origin, Command: m.command(a), Port: man.Port})
 }
 
 // listState is the state shown for an app that is not running anything.
@@ -352,9 +357,16 @@ func (m *Manager) view(a *app, counts map[string]int) gen.App {
 	return v
 }
 
-// find returns the app with manifest id, which must be unique. The caller holds mu.
+// find returns the app with manifest id, which must be unique. An app that is starting or
+// running under id wins over any folder that claims the id now, so it can still be stopped,
+// routed and revealed. The caller holds mu.
 func (m *Manager) find(id string) (*app, error) {
 	var found *app
+	for _, a := range m.apps {
+		if a.run != nil && a.run.man.ID == id {
+			return a, nil
+		}
+	}
 	for _, a := range m.apps {
 		if a.entry.Manifest != nil && a.entry.Manifest.ID == id {
 			if found != nil {

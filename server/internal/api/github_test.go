@@ -162,6 +162,8 @@ func TestOAuthNavigations(t *testing.T) {
 	cases := map[string]string{
 		"/oauth/github/callback?code=abc&state=s_1":                       "http://homebase.localhost:4300/oauth/finish/?code=abc&state=s_1",
 		"/oauth/github/callback?error=access_denied":                      "http://homebase.localhost:4300/oauth/finish/?error=access_denied",
+		"/oauth/github/callback?error=access_denied&state=s_1":            "http://homebase.localhost:4300/oauth/finish/?error=access_denied&state=s_1",
+		"/oauth/github/callback?error=access_denied&state=%3Cb%3E":        "http://homebase.localhost:4300/oauth/finish/?error=access_denied",
 		"/oauth/github/callback?error=Bad%20Thing":                        "http://homebase.localhost:4300/oauth/finish/?error=invalid_callback",
 		"/oauth/github/callback?code=%3Cscript%3E&state=s":                "http://homebase.localhost:4300/oauth/finish/?error=invalid_callback",
 		"/oauth/github/callback?code=a&state=" + strings.Repeat("s", 200): "http://homebase.localhost:4300/oauth/finish/?error=invalid_callback",

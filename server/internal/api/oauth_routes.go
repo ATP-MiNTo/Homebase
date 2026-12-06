@@ -72,6 +72,10 @@ func (h *handlers) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	switch code, state, failure := q.Get("code"), q.Get("state"), q.Get("error"); {
 	case failure != "" && shaped(callbackError, failure, maxError):
 		out.Set("error", failure)
+		// The page posts a refusal with its state, which spends the state.
+		if shaped(callbackState, state, maxState) {
+			out.Set("state", state)
+		}
 	case failure != "" || !shaped(callbackCode, code, maxCode) || !shaped(callbackState, state, maxState):
 		out.Set("error", "invalid_callback")
 	default:

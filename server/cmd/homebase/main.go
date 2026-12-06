@@ -23,8 +23,8 @@ var version = "dev"
 const defaultDataDir = "~/.homebase"
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "git-askpass" {
-		os.Exit(askpass(os.Args[2:], os.Stdout))
+	if isAskpass(os.Args[1:], os.Getenv("HOMEBASE_GIT_TOKEN")) {
+		os.Exit(askpass(os.Args[1:], os.Stdout))
 	}
 	opts, err := parseFlags(os.Args[1:], os.Stderr)
 	if err != nil {
@@ -77,6 +77,14 @@ func parseFlags(args []string, out io.Writer) (options, error) {
 	return o, nil
 }
 
+// isAskpass reports whether git started this process as its GIT_ASKPASS helper: the token variable
+// is set and the only argument is one of git's two credential prompts. A user with the variable in
+// their shell can still run `homebase --no-browser`.
+func isAskpass(args []string, token string) bool {
+	return token != "" && len(args) == 1 &&
+		(strings.HasPrefix(args[0], "Username for ") || strings.HasPrefix(args[0], "Password for "))
+}
+
 // askpass answers git's credential prompts for one command (TECH_SPEC 7.5): x-access-token for
 // the username, the token from HOMEBASE_GIT_TOKEN for the password, and nothing for any other
 // prompt. It never prints the token anywhere but stdout, which git reads.
@@ -84,29 +92,25 @@ func askpass(args []string, out io.Writer) int {
 	if len(args) != 1 {
 		return 1
 	}
-	token := os.Getenv("HOMEBASE_GIT_TOKEN")
-	switch answer, ok := askpassAnswer(args[0], token); {
-	case !ok:
+	answer, ok := askpassAnswer(args[0], os.Getenv("HOMEBASE_GIT_TOKEN"))
+	if !ok {
 		return 1
-	default:
-		fmt.Fprintln(out, answer)
-		return 0
 	}
+	fmt.Fprintln(out, answer)
+	return 0
 }
 
+// askpassAnswer matches git's two prompts for github.com exactly, closing quote included, so a
+// look-alike host (github.com.evil.com), another port or plain http gets nothing.
 func askpassAnswer(prompt, token string) (string, bool) {
 	if token == "" {
 		return "", false
 	}
-	switch {
-	case hasPrefixFold(prompt, "Username for 'https://github.com"):
+	switch strings.TrimSpace(prompt) {
+	case "Username for 'https://github.com':":
 		return "x-access-token", true
-	case hasPrefixFold(prompt, "Password for 'https://x-access-token@github.com"):
+	case "Password for 'https://x-access-token@github.com':":
 		return token, true
 	}
 	return "", false
-}
-
-func hasPrefixFold(s, prefix string) bool {
-	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }

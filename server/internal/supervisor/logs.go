@@ -115,6 +115,19 @@ func (b *logBuffer) loadLocked() {
 func (b *logBuffer) all() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.allLocked()
+}
+
+// snapshot returns the kept lines without the unsent tail (pending is a suffix of the lines): the
+// next flush sends that tail to every open panel, the new one included.
+func (b *logBuffer) snapshot() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	all := b.allLocked()
+	return all[:len(all)-len(b.pending)]
+}
+
+func (b *logBuffer) allLocked() []string {
 	b.loadLocked()
 	out := make([]string, 0, len(b.lines))
 	out = append(out, b.lines[b.start:]...)

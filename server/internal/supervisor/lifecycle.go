@@ -37,6 +37,9 @@ var ErrPortBusy = errors.New("the app's port is in use")
 
 // run is one start of an app, from the tool check to its end.
 type run struct {
+	// man is the manifest that started this run. The folder's entry may change while it runs
+	// (even to an invalid one), so everything about the run uses this one.
+	man      *manifest.Manifest
 	id       int64
 	proc     *proc.Process
 	port     int
@@ -96,7 +99,7 @@ func (m *Manager) begin(id string, opt startOptions) error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
-	a.run = &run{cancel: cancel, done: make(chan struct{})}
+	a.run = &run{man: a.entry.Manifest, cancel: cancel, done: make(chan struct{})}
 	a.state = gen.Building
 	a.message, a.exitCode, a.lastLines, a.update = "", nil, nil, ""
 	if !opt.noUpdate {
@@ -201,8 +204,7 @@ func (m *Manager) launch(ctx context.Context, a *app, opt startOptions) {
 func (m *Manager) prepare(ctx context.Context, a *app, dir string, opt startOptions) (gen.UpdateOutcome, error) {
 	m.mu.Lock()
 	folder := a.entry.Folder
-	origin := a.entry.Origin
-	branch := a.entry.Manifest.Branch
+	branch := a.run.man.Branch
 	row := m.rows[folder]
 	reload := m.cfg.Reload
 	m.mu.Unlock()
@@ -217,18 +219,22 @@ func (m *Manager) prepare(ctx context.Context, a *app, dir string, opt startOpti
 		if !clean {
 			return "", ErrLocalChanges
 		}
-		if err := m.cfg.Git.CheckoutDetach(ctx, dir, row.LastGoodCommit); err != nil {
+		// Git writes are not cancelled by Stop: killing git mid-write leaves index.lock behind.
+		if err := m.cfg.Git.CheckoutDetach(context.WithoutCancel(ctx), dir, row.LastGoodCommit); err != nil {
 			return "", fmt.Errorf("could not check out the last working version: %w", err)
 		}
 		if err := m.cfg.Store.SetRollback(context.WithoutCancel(ctx), folder, row.LastGoodCommit); err != nil {
 			return "", err
 		}
 		m.setRow(folder, func(r *store.App) { r.RollbackCommit = r.LastGoodCommit })
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		outcome = gen.Rollback
 	case opt.noUpdate:
 		return gen.None, nil
 	default:
-		o, err := m.runUpdate(ctx, folder, dir, origin, branch, row.RollbackCommit)
+		o, err := m.runUpdate(ctx, folder, dir, branch, row.RollbackCommit)
 		if err != nil {
 			return "", err
 		}
@@ -245,8 +251,8 @@ func (m *Manager) prepare(ctx context.Context, a *app, dir string, opt startOpti
 
 // runUpdate runs fetch, decide and apply. After a return to the branch it decides once more, so a
 // newer commit on the branch is fast-forwarded in the same start.
-func (m *Manager) runUpdate(ctx context.Context, folder, dir, origin, branch, rollback string) (update.Outcome, error) {
-	res, ferr := m.cfg.Git.Fetch(ctx, dir, origin, branch)
+func (m *Manager) runUpdate(ctx context.Context, folder, dir, branch, rollback string) (update.Outcome, error) {
+	res, ferr := m.cfg.Git.Fetch(ctx, dir, branch)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
@@ -265,25 +271,34 @@ func (m *Manager) runUpdate(ctx context.Context, folder, dir, origin, branch, ro
 	first := update.Decide(state)
 	switch first {
 	case update.FastForward:
-		if err := m.cfg.Git.FastForward(ctx, dir, branch); err != nil {
+		if err := m.cfg.Git.FastForward(context.WithoutCancel(ctx), dir, branch); err != nil {
 			return "", fmt.Errorf("the update failed: %w", err)
 		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 	case update.ReturnToBranch:
-		if err := m.cfg.Git.Checkout(ctx, dir, branch); err != nil {
+		if err := m.cfg.Git.Checkout(context.WithoutCancel(ctx), dir, branch); err != nil {
 			return "", fmt.Errorf("could not return to branch %s: %w", branch, err)
 		}
 		if err := m.cfg.Store.SetRollback(context.WithoutCancel(ctx), folder, ""); err != nil {
 			return "", err
 		}
 		m.setRow(folder, func(r *store.App) { r.RollbackCommit = "" })
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		again, err := m.cfg.Git.State(ctx, dir, branch)
 		if err != nil {
 			return "", fmt.Errorf("could not read the folder's git state: %w", err)
 		}
 		again.Fetch = update.FetchOK
 		if update.Decide(again) == update.FastForward {
-			if err := m.cfg.Git.FastForward(ctx, dir, branch); err != nil {
+			if err := m.cfg.Git.FastForward(context.WithoutCancel(ctx), dir, branch); err != nil {
 				return "", fmt.Errorf("the update failed: %w", err)
+			}
+			if err := ctx.Err(); err != nil {
+				return "", err
 			}
 		}
 	}
@@ -388,7 +403,7 @@ func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, com
 
 	m.mu.Lock()
 	r := a.run
-	r.id, r.proc, r.port, r.commit = runID, p, port, commit
+	r.man, r.id, r.proc, r.port, r.commit = man, runID, p, port, commit
 	a.lastRun = commit
 	stopNow := r.stopping
 	m.bump(events.AppStatus, a)
@@ -447,7 +462,7 @@ func (m *Manager) finish(a *app, r *run, code int, mayRetry bool, retry func()) 
 	case r.timedOut:
 		a.state = gen.Failed
 		a.message = fmt.Sprintf("The app was not ready after %s.", m.cfg.HealthLimit)
-		a.lastLines = m.logsOf(a.entry.Manifest.ID).tail(LastLines)
+		a.lastLines = m.logsOf(r.man.ID).tail(LastLines)
 	case r.stopping:
 		a.state, a.message = gen.Stopped, ""
 	case code == 0:
@@ -459,7 +474,7 @@ func (m *Manager) finish(a *app, r *run, code int, mayRetry bool, retry func()) 
 		} else {
 			a.message = "The app ended before it was ready: " + exitText(code) + "."
 		}
-		a.lastLines = m.logsOf(a.entry.Manifest.ID).tail(LastLines)
+		a.lastLines = m.logsOf(r.man.ID).tail(LastLines)
 	}
 	m.bump(events.AppStatus, a)
 	m.mu.Unlock()
@@ -575,10 +590,15 @@ func (m *Manager) sendLogs(id string, logs *logBuffer) {
 func (m *Manager) Stop(_ context.Context, id string) error {
 	m.mu.Lock()
 	a, err := m.find(id)
+	m.mu.Unlock()
 	if err != nil {
-		m.mu.Unlock()
 		return err
 	}
+	return m.stopApp(a)
+}
+
+func (m *Manager) stopApp(a *app) error {
+	m.mu.Lock()
 	r := a.run
 	if r == nil {
 		m.mu.Unlock()
@@ -603,21 +623,22 @@ func (m *Manager) Stop(_ context.Context, id string) error {
 	return nil
 }
 
-// StopAll stops every app in parallel and waits for them, for quit and shutdown.
+// StopAll stops every app in parallel and waits for them, for quit and shutdown. It goes by the
+// runs, not by manifest ids, so a folder whose manifest changed or broke is stopped too.
 func (m *Manager) StopAll(ctx context.Context) {
 	m.mu.Lock()
-	var ids []string
+	var apps []*app
 	var dones []chan struct{}
 	for _, a := range m.apps {
-		if a.run != nil && a.entry.Manifest != nil {
-			ids = append(ids, a.entry.Manifest.ID)
+		if a.run != nil {
+			apps = append(apps, a)
 			dones = append(dones, a.run.done)
 		}
 	}
 	m.mu.Unlock()
 	var wg sync.WaitGroup
-	for _, id := range ids {
-		wg.Go(func() { _ = m.Stop(ctx, id) })
+	for _, a := range apps {
+		wg.Go(func() { _ = m.stopApp(a) })
 	}
 	wg.Wait()
 	for _, d := range dones {
@@ -635,8 +656,8 @@ func (m *Manager) Running() []string {
 	defer m.mu.Unlock()
 	var out []string
 	for _, a := range m.apps {
-		if a.run != nil && a.entry.Manifest != nil {
-			out = append(out, a.entry.Manifest.Name)
+		if a.run != nil {
+			out = append(out, a.run.man.Name)
 		}
 	}
 	return out

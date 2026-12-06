@@ -42,9 +42,12 @@ commands to read state, not four.
 ## Key flows
 
 1. Start: `Manager.begin` sets `updating`, then `prepare` runs `runUpdate`: `Git.Fetch`
-   (`fetch --no-tags origin -- <branch>`), `Git.State`, `update.Decide`, then `FastForward`
+   (`fetch --no-tags -- <origin URL> +refs/heads/<branch>:refs/remotes/origin/<branch>`), `Git.State`, `update.Decide`, then `FastForward`
    (`merge --ff-only`) or `Checkout` of the branch for `return_to_branch` (rollback commit
    cleared, decided again, fast-forwarded when behind).
+   Stop during the update cancels the fetch and the reads, but not a git write already running
+   (`FastForward`, `Checkout`, `CheckoutDetach` get `context.WithoutCancel`, their own timeout
+   still applies); the context is checked after each write and the start ends as stopped.
 2. A skip is logged and the folder starts as it is. A failed fast-forward or checkout fails the
    start with the git error.
 3. When the folder changed, `prepare` calls the registry's `Reload`, so the next step reads the new
@@ -61,8 +64,9 @@ commands to read state, not four.
 
 ## Outside calls
 
-One `git fetch` per Start click. The GitHub token is offered through askpass only for
-`https://github.com/` origins (wired in the GitHub milestone). Restart never fetches.
+One `git fetch` per Start click, preceded by one local `git config --local --list` read that decides
+whether the GitHub token may be offered (a single `https://github.com/` origin and only allowed
+config keys; see [github.md](github.md)). Restart never fetches.
 
 ## Rules and invariants
 

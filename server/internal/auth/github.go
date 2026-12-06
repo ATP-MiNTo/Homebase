@@ -386,6 +386,10 @@ func (g *GitHub) Access(ctx context.Context) (token, method string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	// The refresh token is single use: once GitHub has rotated it, the new pair must be saved even
+	// if the caller's request is cancelled, or the sign-in is lost.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
 	out, err := g.exchange(ctx, url.Values{"client_id": {cred.ClientID}, "client_secret": {cred.ClientSecret},
 		"grant_type": {"refresh_token"}, "refresh_token": {t.RefreshToken}})
 	if err != nil {

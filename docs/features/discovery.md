@@ -25,7 +25,8 @@ without a refresh and without polling.
 - [server/internal/registry/registry.go](../../server/internal/registry/registry.go) - fsnotify
   watcher, 1 s debounce per folder, `Rescan` with at most 4 folders read at once, `SetDir`.
 - [server/internal/gitops/gitops.go](../../server/internal/gitops/gitops.go) - `Origin` reads
-  `remote.origin.url` and strips any user name or token from it.
+  `remote.origin.url` and strips any user name or token from it. It runs no git when `.git` is
+  not a real directory.
 - [server/internal/supervisor/manager.go](../../server/internal/supervisor/manager.go) - the
   in-memory list (`Manager.Replace`, `Change`, `List`, `Version`), list states and SSE events.
 - [server/internal/api/handlers_apps.go](../../server/internal/api/handlers_apps.go) -
@@ -60,8 +61,13 @@ None. Reading the origin runs local `git config`, no network.
 - Only `homebase.json` and `.git` changes inside an app root cause a read, so builds writing many
   files do not.
 - A folder is removed from the list only when it has no start in progress or running.
+- `Registry.Close` stops the debounce timers and waits for reads and scans in flight; `run` calls it
+  before the database closes, so no read records a folder after `db.Close`.
 - List states: no manifest is `not_set_up`, a manifest error is `invalid`, two folders with one id
   are both `duplicate_id`, an unapproved fingerprint is `needs_approval`.
+- Command arguments and the branch may not contain control characters (NUL, newlines) or Unicode
+  format characters (category Cf: bidi overrides, zero-width spaces), so the approval dialog shows
+  what runs. `name` only rejects control characters, so emoji and other Unicode text stay valid.
 - An origin URL never carries credentials into the list, the fingerprint or logs.
 - Clones in progress live in `.homebase-tmp`, which is ignored like every dot folder.
 

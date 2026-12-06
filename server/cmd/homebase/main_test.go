@@ -33,11 +33,33 @@ func TestAskpassAnswers(t *testing.T) {
 		{"Password for 'https://x-access-token@evil.example': ", "tok", "", false},
 		{"Enter passphrase for key '/home/u/.ssh/id': ", "tok", "", false},
 		{"Username for 'https://github.com': ", "", "", false},
+		{"Username for 'https://github.com.evil.com': ", "tok", "", false},
+		{"Password for 'https://x-access-token@github.com.evil.com': ", "tok", "", false},
+		{"Username for 'https://github.comevil.net': ", "tok", "", false},
+		{"Username for 'https://github.com:443': ", "tok", "", false},
+		{"Password for 'https://x-access-token@github.com:443': ", "tok", "", false},
+		{"Username for 'http://github.com': ", "tok", "", false},
+		{"Password for 'http://x-access-token@github.com': ", "tok", "", false},
+		{"Password for 'https://x-access-token@github.com':", "tok", "tok", true},
 	}
 	for _, c := range cases {
 		got, ok := askpassAnswer(c.prompt, c.token)
 		if got != c.want || ok != c.ok {
 			t.Errorf("%q: %q %v", c.prompt, got, ok)
+		}
+	}
+}
+
+func TestIsAskpass(t *testing.T) {
+	if !isAskpass([]string{"Username for 'https://github.com': "}, "tok") {
+		t.Fatal("git's call was not recognised")
+	}
+	for _, c := range []struct {
+		args  []string
+		token string
+	}{{[]string{"p"}, ""}, {nil, "tok"}, {[]string{"--no-browser"}, ""}, {[]string{"a", "b"}, "tok"}, {[]string{"--no-browser"}, "tok"}, {[]string{"p"}, "tok"}} {
+		if isAskpass(c.args, c.token) {
+			t.Errorf("%v %q taken for askpass", c.args, c.token)
 		}
 	}
 }
