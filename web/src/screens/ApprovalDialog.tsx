@@ -49,7 +49,11 @@ export function ApprovalDialog({ app, onClose }: ApprovalDialogProps) {
         <Meta label="Origin">{app.origin ? <Code>{app.origin}</Code> : 'No remote'}</Meta>
         <Meta label="Branch">{app.branch}</Meta>
         <Meta label="Command">
-          <Code>{(app.command ?? []).join(' ')}</Code>
+          <Stack>
+            {(app.command ?? []).map((arg, i) => (
+              <Code key={i}>{arg}</Code>
+            ))}
+          </Stack>
         </Meta>
         <Meta label="Address">{app.direct ? `Own port ${app.port ?? ''}` : app.address}</Meta>
         {app.approvalChanged ? (

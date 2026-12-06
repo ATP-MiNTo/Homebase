@@ -30,7 +30,7 @@ const list: AppList = {
       fingerprint: fp,
       branch: 'main',
       origin: 'https://github.com/o/illusion.git',
-      command: ['pnpm', 'dev'],
+      command: ['pnpm', 'dev', 'two words'],
       address: 'http://illusion.localhost:4300',
     },
     { ...base, folder: 'room', id: 'room', name: 'Room', state: 'stopped', branch: 'main' },
@@ -91,7 +91,8 @@ describe('Home', () => {
     renderHome();
     await user.click(await screen.findByRole('button', { name: 'Review' }));
     const dialog = screen.getByRole('dialog', { name: 'Run Illusion?' });
-    expect(within(dialog).getByText('pnpm dev')).toBeInTheDocument();
+    for (const arg of ['pnpm', 'dev', 'two words'])
+      expect(within(dialog).getByText(arg)).toBeInTheDocument();
     expect(within(dialog).getByText('https://github.com/o/illusion.git')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     await user.click(within(dialog).getByRole('button', { name: 'Approve' }));

@@ -244,13 +244,25 @@ func hasControl(s string) bool {
 	return false
 }
 
+// hasHidden reports control characters (including NUL and newlines) and Unicode format characters
+// (category Cf, such as bidi overrides and zero-width spaces), which could make the approval
+// dialog show something other than what runs.
+func hasHidden(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return true
+		}
+	}
+	return false
+}
+
 func checkCommand(field string, cmd []string) *Error {
 	if len(cmd) < 1 || len(cmd) > 32 {
 		return &Error{Field: field, Code: CodeStart, Message: "must have 1 to 32 items"}
 	}
 	for i, arg := range cmd {
-		if len(arg) < 1 || len(arg) > 512 || strings.ContainsRune(arg, 0) || !utf8.ValidString(arg) {
-			return &Error{Field: fmt.Sprintf("%s[%d]", field, i), Code: CodeStart, Message: "must be 1 to 512 characters without NUL"}
+		if len(arg) < 1 || len(arg) > 512 || !utf8.ValidString(arg) || hasHidden(arg) {
+			return &Error{Field: fmt.Sprintf("%s[%d]", field, i), Code: CodeStart, Message: "must be 1 to 512 characters without control or invisible formatting characters"}
 		}
 	}
 	return nil
@@ -266,7 +278,7 @@ func ValidBranch(name string) bool {
 		return false
 	}
 	for _, r := range name {
-		if r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune(" ~^:?*[\\", r) {
 			return false
 		}
 	}

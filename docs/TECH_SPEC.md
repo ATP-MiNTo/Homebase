@@ -155,7 +155,7 @@ page posts it to `POST /api/session` and receives the session cookie (11.3).
 | `id` | `^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`, not `homebase` |
 | `name` | 1 to 60 characters, no control characters |
 | `branch` | Valid git ref name (`git check-ref-format --branch` rules, implemented in Go) |
-| `start.unix`, `start.windows` | 1 to 32 strings, each 1 to 512 characters, no NUL. First item is the program |
+| `start.unix`, `start.windows` | 1 to 32 strings, each 1 to 512 characters, no control or Unicode format (Cf) characters. First item is the program |
 | `health` | Starts with `/`, no `//`, max 256 characters. Default `/` |
 | `requires` | Keys from `git`, `go`, `node`, `pnpm`; values `>=X`, `>=X.Y` or `>=X.Y.Z` |
 | `port` | Integer 1024 to 65535, not 4300 |
