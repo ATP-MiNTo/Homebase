@@ -57,9 +57,9 @@ flowchart LR
 | Storage and secrets | [features/storage.md](features/storage.md) | Built |
 | Apps folder and discovery | [features/discovery.md](features/discovery.md) | Built |
 | Approval | [features/approval.md](features/approval.md) | Built |
-| Running apps | [features/running.md](features/running.md) | Partial |
+| Running apps | [features/running.md](features/running.md) | Built |
 | Proxy and addresses | [features/proxy.md](features/proxy.md) | Built |
 | Quit and leftover apps | [features/quit.md](features/quit.md) | Built |
-| Updating and rollback | `features/updating.md` | Not built |
+| Updating and rollback | [features/updating.md](features/updating.md) | Built |
 | GitHub sign-in and Add from GitHub | `features/github.md` | Not built |
 | Settings | [features/settings.md](features/settings.md) | Partial |

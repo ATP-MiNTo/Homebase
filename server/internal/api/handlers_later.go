@@ -16,10 +16,6 @@ func (h *handlers) SignOutGitHub(_ context.Context, _ gen.SignOutGitHubRequestOb
 	return nil, notImplemented()
 }
 
-func (h *handlers) StartLastGood(_ context.Context, _ gen.StartLastGoodRequestObject) (gen.StartLastGoodResponseObject, error) {
-	return nil, notImplemented()
-}
-
 func (h *handlers) CloneRepo(_ context.Context, _ gen.CloneRepoRequestObject) (gen.CloneRepoResponseObject, error) {
 	return nil, notImplemented()
 }

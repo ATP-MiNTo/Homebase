@@ -16,6 +16,16 @@ func (h *handlers) StartApp(ctx context.Context, req gen.StartAppRequestObject) 
 	return gen.StartApp202Response{}, nil
 }
 
+func (h *handlers) StartLastGood(ctx context.Context, req gen.StartLastGoodRequestObject) (gen.StartLastGoodResponseObject, error) {
+	if h.cfg.Apps == nil {
+		return nil, notImplemented()
+	}
+	if err := h.cfg.Apps.StartLastGood(ctx, req.Id); err != nil {
+		return nil, appError(err)
+	}
+	return gen.StartLastGood202Response{}, nil
+}
+
 func (h *handlers) StopApp(ctx context.Context, req gen.StopAppRequestObject) (gen.StopAppResponseObject, error) {
 	if h.cfg.Apps == nil {
 		return nil, notImplemented()

@@ -21,6 +21,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/registry"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/tools"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/update"
 )
 
 // Errors returned to the API.
@@ -43,6 +44,7 @@ type Store interface {
 	Approve(ctx context.Context, folder, fingerprint string) error
 	ForgetApproval(ctx context.Context, folder string) error
 	SetLastGood(ctx context.Context, folder, commit string) error
+	SetRollback(ctx context.Context, folder, commit string) error
 	InsertRun(ctx context.Context, r store.Run) (int64, error)
 	MarkReady(ctx context.Context, id int64, at time.Time) error
 	EndRun(ctx context.Context, id int64, at time.Time, code *int) error
@@ -63,10 +65,19 @@ type Tools interface {
 	List(ctx context.Context) []tools.Info
 }
 
-// Git reads the repository of an app.
+// Git reads and updates the repository of an app.
 type Git interface {
 	Head(ctx context.Context, dir string) (string, error)
+	Fetch(ctx context.Context, dir, origin, branch string) (update.FetchResult, error)
+	State(ctx context.Context, dir, target string) (update.State, error)
+	Clean(ctx context.Context, dir string) (bool, error)
+	FastForward(ctx context.Context, dir, branch string) error
+	Checkout(ctx context.Context, dir, branch string) error
+	CheckoutDetach(ctx context.Context, dir, commit string) error
 }
+
+// Reloader reads one app folder again after an update and reports it through Change.
+type Reloader func(ctx context.Context, folder string) (registry.Entry, bool)
 
 // Publisher sends SSE events.
 type Publisher interface {
@@ -87,6 +98,8 @@ type Config struct {
 	Topics Topics
 	Tools  Tools
 	Git    Git
+	// Reload reads a folder again after git changed it; set with SetReloader.
+	Reload Reloader
 	// DataDir holds logs/<id>/last.log.
 	DataDir string
 
@@ -120,6 +133,7 @@ type app struct {
 	exitCode  *int
 	lastLines []string
 	update    gen.UpdateOutcome
+	lastRun   string // commit of the last run
 }
 
 // New loads the stored apps once and returns the manager.
@@ -144,6 +158,13 @@ func New(ctx context.Context, cfg Config) (*Manager, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// SetReloader connects the registry, which is created after the manager.
+func (m *Manager) SetReloader(r Reloader) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cfg.Reload = r
 }
 
 // Replace implements registry.Listener: the full list after a scan.

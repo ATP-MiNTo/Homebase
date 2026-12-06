@@ -33,6 +33,7 @@ func (f *fakeApps) Approve(_ context.Context, id, fp string) error {
 func (f *fakeApps) ForgetApproval(context.Context, string) error { return f.err }
 func (f *fakeApps) Reveal(context.Context, string) error         { return f.err }
 func (f *fakeApps) Start(context.Context, string) error          { return f.err }
+func (f *fakeApps) StartLastGood(context.Context, string) error  { return f.err }
 func (f *fakeApps) Stop(context.Context, string) error           { return f.err }
 func (f *fakeApps) Restart(context.Context, string) error        { return f.err }
 func (f *fakeApps) Logs(context.Context, string) ([]string, error) {
@@ -153,7 +154,7 @@ func TestRunEndpoints(t *testing.T) {
 		w := r.do(t, req{method: method, path: path, origin: api.HomeOrigin, csrf: r.csrf})
 		return w.Code, w.Body.String()
 	}
-	for _, p := range []string{"/api/apps/one/start", "/api/apps/one/stop", "/api/apps/one/restart"} {
+	for _, p := range []string{"/api/apps/one/start", "/api/apps/one/start-last-good", "/api/apps/one/stop", "/api/apps/one/restart"} {
 		if code, body := write(http.MethodPost, p); code != http.StatusAccepted {
 			t.Errorf("%s: %d %s", p, code, body)
 		}
@@ -181,6 +182,13 @@ func TestRunEndpoints(t *testing.T) {
 	if code, body := write(http.MethodPost, "/api/apps/one/start"); code != 409 || !strings.Contains(body, "approval_required") {
 		t.Errorf("start unapproved: %d %s", code, body)
 	}
+	for err, code := range map[error]string{supervisor.ErrNoLastGood: "no_last_good", supervisor.ErrLocalChanges: "local_changes"} {
+		apps.err = err
+		if c, body := write(http.MethodPost, "/api/apps/one/start-last-good"); c != 409 || !strings.Contains(body, code) {
+			t.Errorf("last good %s: %d %s", code, c, body)
+		}
+	}
+	apps.err = supervisor.ErrApprovalRequired
 	for _, p := range []string{"/api/apps/one/logs", "/api/apps/one/runs"} {
 		if w := r.do(t, req{path: p}); w.Code != 409 {
 			t.Errorf("%s error: %d", p, w.Code)

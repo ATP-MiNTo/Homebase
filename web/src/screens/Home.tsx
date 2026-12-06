@@ -6,6 +6,7 @@ import {
   useQuit,
   useRestart,
   useStart,
+  useStartLastGood,
   useStop,
   useStopOrphans,
 } from '../api/hooks';
@@ -42,6 +43,7 @@ export function Home({ version }: HomeProps) {
   const orphans = useOrphans();
   const stopOrphans = useStopOrphans();
   const start = useStart();
+  const startLastGood = useStartLastGood();
   const stop = useStop();
   const restart = useRestart();
   const quit = useQuit();
@@ -67,20 +69,28 @@ export function Home({ version }: HomeProps) {
   }, [list]);
   const running = (list ?? []).filter(isActive).map((a) => a.name ?? a.folder);
 
+  // The tab is opened inside the click so the browser does not block it, and pointed at the app
+  // once the start is accepted.
+  const openAfter = (
+    mutate: (id: string, o: { onSuccess: () => void; onError: () => void }) => void,
+    a: App,
+  ) => {
+    if (!a.id) return;
+    const tab = pendingTab();
+    const id = a.id;
+    mutate(id, { onSuccess: () => tab.go(proxyAddress(id)), onError: tab.close });
+  };
+
   const actions: AppActions = {
     onReview: (a) => setReviewing(a.folder),
     onDetails: (a) => setDetail(a.folder),
-    onStart: (a) => {
-      if (!a.id) return;
-      const tab = pendingTab();
-      const id = a.id;
-      start.mutate(id, { onSuccess: () => tab.go(proxyAddress(id)), onError: tab.close });
-    },
+    onStart: (a) => openAfter(start.mutate, a),
+    onLastGood: (a) => openAfter(startLastGood.mutate, a),
     onStop: (a) => a.id && stop.mutate(a.id),
     onRestart: (a) => a.id && restart.mutate(a.id),
   };
-  const busy = start.isPending || stop.isPending || restart.isPending;
-  const actionError = start.error ?? stop.error ?? restart.error;
+  const busy = start.isPending || startLastGood.isPending || stop.isPending || restart.isPending;
+  const actionError = start.error ?? startLastGood.error ?? stop.error ?? restart.error;
   const card = (app: App) => <AppCard key={app.folder} app={app} actions={actions} busy={busy} />;
 
   if (quit.isSuccess) {

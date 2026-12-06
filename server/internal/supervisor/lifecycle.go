@@ -20,6 +20,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proc"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proxyrules"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/update"
 )
 
 // Timing defaults.
@@ -80,6 +81,7 @@ func (m *Manager) Restart(ctx context.Context, id string) error {
 
 type startOptions struct {
 	noUpdate bool
+	lastGood bool
 }
 
 // begin checks that the app may start and launches it in the background.
@@ -96,7 +98,7 @@ func (m *Manager) begin(id string, opt startOptions) error {
 	ctx, cancel := context.WithCancel(m.ctx)
 	a.run = &run{cancel: cancel, done: make(chan struct{})}
 	a.state = gen.Building
-	a.message, a.exitCode, a.lastLines = "", nil, nil
+	a.message, a.exitCode, a.lastLines, a.update = "", nil, nil, ""
 	if !opt.noUpdate {
 		a.state = gen.Updating
 	}
@@ -192,9 +194,132 @@ func (m *Manager) launch(ctx context.Context, a *app, opt startOptions) {
 	m.spawn(ctx, a, man, command, dir, commit, string(outcome), true)
 }
 
-// prepare runs the update before a start. Updating arrives with M4; until then nothing changes.
-func (m *Manager) prepare(_ context.Context, _ *app, _ string, _ startOptions) (gen.UpdateOutcome, error) {
-	return gen.None, nil
+// prepare brings the clone up to date before a start (TECH_SPEC 7.3), or checks out the last
+// working version for a rollback start (7.4). Skips are not errors: the app starts as it is and
+// the card shows why. Afterwards the folder is read again, so launch checks the approval of what
+// will really run.
+func (m *Manager) prepare(ctx context.Context, a *app, dir string, opt startOptions) (gen.UpdateOutcome, error) {
+	m.mu.Lock()
+	folder := a.entry.Folder
+	origin := a.entry.Origin
+	branch := a.entry.Manifest.Branch
+	row := m.rows[folder]
+	reload := m.cfg.Reload
+	m.mu.Unlock()
+
+	var outcome gen.UpdateOutcome
+	switch {
+	case opt.lastGood:
+		clean, err := m.cfg.Git.Clean(ctx, dir)
+		if err != nil {
+			return "", fmt.Errorf("could not read the folder's git state: %w", err)
+		}
+		if !clean {
+			return "", ErrLocalChanges
+		}
+		if err := m.cfg.Git.CheckoutDetach(ctx, dir, row.LastGoodCommit); err != nil {
+			return "", fmt.Errorf("could not check out the last working version: %w", err)
+		}
+		if err := m.cfg.Store.SetRollback(context.WithoutCancel(ctx), folder, row.LastGoodCommit); err != nil {
+			return "", err
+		}
+		m.setRow(folder, func(r *store.App) { r.RollbackCommit = r.LastGoodCommit })
+		outcome = gen.Rollback
+	case opt.noUpdate:
+		return gen.None, nil
+	default:
+		o, err := m.runUpdate(ctx, folder, dir, origin, branch, row.RollbackCommit)
+		if err != nil {
+			return "", err
+		}
+		outcome = gen.UpdateOutcome(o)
+		if o.Skipped() {
+			m.cfg.Log.Info("update skipped", "folder", folder, "reason", string(o))
+		}
+	}
+	if reload != nil && outcome != gen.UpToDate && !update.Outcome(outcome).Skipped() {
+		reload(ctx, folder)
+	}
+	return outcome, nil
+}
+
+// runUpdate runs fetch, decide and apply. After a return to the branch it decides once more, so a
+// newer commit on the branch is fast-forwarded in the same start.
+func (m *Manager) runUpdate(ctx context.Context, folder, dir, origin, branch, rollback string) (update.Outcome, error) {
+	res, ferr := m.cfg.Git.Fetch(ctx, dir, origin, branch)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if ferr != nil {
+		m.cfg.Log.Warn("fetch", "folder", folder, "err", ferr)
+	}
+	state := update.State{Fetch: res}
+	if res == update.FetchOK {
+		var err error
+		if state, err = m.cfg.Git.State(ctx, dir, branch); err != nil {
+			return "", fmt.Errorf("could not read the folder's git state: %w", err)
+		}
+		state.Fetch = res
+	}
+	state.RollbackCommit = rollback
+	first := update.Decide(state)
+	switch first {
+	case update.FastForward:
+		if err := m.cfg.Git.FastForward(ctx, dir, branch); err != nil {
+			return "", fmt.Errorf("the update failed: %w", err)
+		}
+	case update.ReturnToBranch:
+		if err := m.cfg.Git.Checkout(ctx, dir, branch); err != nil {
+			return "", fmt.Errorf("could not return to branch %s: %w", branch, err)
+		}
+		if err := m.cfg.Store.SetRollback(context.WithoutCancel(ctx), folder, ""); err != nil {
+			return "", err
+		}
+		m.setRow(folder, func(r *store.App) { r.RollbackCommit = "" })
+		again, err := m.cfg.Git.State(ctx, dir, branch)
+		if err != nil {
+			return "", fmt.Errorf("could not read the folder's git state: %w", err)
+		}
+		again.Fetch = update.FetchOK
+		if update.Decide(again) == update.FastForward {
+			if err := m.cfg.Git.FastForward(ctx, dir, branch); err != nil {
+				return "", fmt.Errorf("the update failed: %w", err)
+			}
+		}
+	}
+	return first, nil
+}
+
+// setRow changes the in-memory copy of an app's stored row.
+func (m *Manager) setRow(folder string, f func(*store.App)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.rows[folder]
+	f(&r)
+	m.rows[folder] = r
+}
+
+// StartLastGood checks out the last commit that ran and starts it (TECH_SPEC 7.4).
+func (m *Manager) StartLastGood(_ context.Context, id string) error {
+	m.mu.Lock()
+	a, err := m.find(id)
+	offer := err == nil && m.offerLastGood(a)
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if !offer {
+		return ErrNoLastGood
+	}
+	return m.begin(id, startOptions{lastGood: true})
+}
+
+// offerLastGood: the last start came after an update and failed, and an earlier commit ran.
+// The caller holds mu.
+func (m *Manager) offerLastGood(a *app) bool {
+	good := m.rows[a.entry.Folder].LastGoodCommit
+	updated := a.update == gen.FastForward || a.update == gen.ReturnToBranch
+	return a.run == nil && a.state == gen.Failed && updated && good != "" && good != a.lastRun
 }
 
 // pickPort returns the port for this start.
@@ -264,6 +389,7 @@ func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, com
 	m.mu.Lock()
 	r := a.run
 	r.id, r.proc, r.port, r.commit = runID, p, port, commit
+	a.lastRun = commit
 	stopNow := r.stopping
 	m.bump(events.AppStatus, a)
 	m.mu.Unlock()

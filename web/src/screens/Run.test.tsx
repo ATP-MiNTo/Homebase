@@ -107,6 +107,29 @@ describe('running apps', () => {
     expect(calls.some((c) => c.method === 'POST' && c.url === '/api/apps/api/start')).toBe(true);
   });
 
+  it('runs the last working version after a failed update and shows the update outcome', async () => {
+    list.apps[2] = { ...list.apps[2]!, offerLastGood: true, update: 'fast_forward' };
+    const tab = { opener: {}, location: { href: '' }, close: vi.fn() };
+    vi.stubGlobal(
+      'open',
+      vi.fn(() => tab),
+    );
+    const user = userEvent.setup();
+    renderHome();
+    const bad = (await screen.findByText('Bad')).closest('article')!;
+    expect(within(bad).getByText('Updated')).toBeInTheDocument();
+    expect(
+      within(screen.getByText('Api').closest('article')!).queryByRole('button', {
+        name: 'Run last working version',
+      }),
+    ).toBeNull();
+    await user.click(within(bad).getByRole('button', { name: 'Run last working version' }));
+    await vi.waitFor(() => expect(tab.location.href).toBe('http://bad.localhost:4300'));
+    expect(
+      calls.some((c) => c.method === 'POST' && c.url === '/api/apps/bad/start-last-good'),
+    ).toBe(true);
+  });
+
   it('offers to stop leftover apps', async () => {
     const user = userEvent.setup();
     renderHome();

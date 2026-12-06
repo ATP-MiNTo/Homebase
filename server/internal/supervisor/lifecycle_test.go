@@ -19,6 +19,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/testutil"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/tools"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/update"
 )
 
 type fakeTools struct{ err error }
@@ -31,6 +32,16 @@ func (fakeTools) List(context.Context) []tools.Info {
 type fakeGit struct{}
 
 func (fakeGit) Head(context.Context, string) (string, error) { return "c0ffee", nil }
+func (fakeGit) Fetch(context.Context, string, string, string) (update.FetchResult, error) {
+	return update.FetchOffline, errors.New("offline")
+}
+func (fakeGit) State(context.Context, string, string) (update.State, error) {
+	return update.State{}, nil
+}
+func (fakeGit) Clean(context.Context, string) (bool, error)          { return true, nil }
+func (fakeGit) FastForward(context.Context, string, string) error    { return nil }
+func (fakeGit) Checkout(context.Context, string, string) error       { return nil }
+func (fakeGit) CheckoutDetach(context.Context, string, string) error { return nil }
 
 type topics struct {
 	mu    sync.Mutex

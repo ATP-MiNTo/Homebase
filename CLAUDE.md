@@ -6,8 +6,9 @@ A local web page that lists my web app projects and starts any of them in one cl
 
 ## Repo map
 
-Built in 0.3.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
-approval, list, settings) and M3 (start, stop, health, logs, proxy, quit, leftover apps).
+Built in 0.4.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
+approval, list, settings), M3 (start, stop, health, logs, proxy, quit, leftover apps) and M4
+(update on start, rollback).
 
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.
 - `server/` - Go module. `cmd/homebase` (main), `internal/{api,auth,secrets,netguard,logging,store,

@@ -29,6 +29,7 @@ func (m *Manager) viewRuntime(a *app, v *gen.App) {
 	if a.run != nil && a.run.commit != "" {
 		v.Commit = ptr(a.run.commit)
 	}
+	v.OfferLastGood = m.offerLastGood(a)
 }
 
 // logsOf returns the log buffer of app id, created on first use.

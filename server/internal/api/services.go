@@ -15,6 +15,7 @@ type Apps interface {
 	ForgetApproval(ctx context.Context, id string) error
 	Reveal(ctx context.Context, id string) error
 	Start(ctx context.Context, id string) error
+	StartLastGood(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 	Restart(ctx context.Context, id string) error
 	Logs(ctx context.Context, id string) ([]string, error)

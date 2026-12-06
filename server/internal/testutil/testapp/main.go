@@ -20,6 +20,7 @@ func main() {
 	child := flag.Bool("child", false, "start a child that sleeps, and print its pid")
 	sleep := flag.Bool("sleep", false, "sleep forever")
 	delay := flag.Duration("delay", 0, "wait before listening, to simulate a build")
+	failIf := flag.String("fail-if-file", "", "exit with code 4 when this file exists in the working directory")
 	flag.Parse()
 
 	fmt.Println("testapp starting")
@@ -40,6 +41,12 @@ func main() {
 			os.Exit(3)
 		}
 		fmt.Println("child pid " + strconv.Itoa(c.Process.Pid))
+	}
+	if *failIf != "" {
+		if _, err := os.Stat(*failIf); err == nil {
+			fmt.Fprintln(os.Stderr, "build failed: "+*failIf+" exists")
+			os.Exit(4)
+		}
 	}
 	if *exit >= 0 {
 		os.Exit(*exit)

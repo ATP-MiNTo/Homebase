@@ -1,12 +1,11 @@
 # Running apps
 
-Status: Partial. PRD: [5.6](../PRD.md#56-running). Spec: [8](../TECH_SPEC.md#8-running-apps). Related: [proxy.md](proxy.md), [quit.md](quit.md), [approval.md](approval.md).
+Status: Built. PRD: [5.6](../PRD.md#56-running). Spec: [8](../TECH_SPEC.md#8-running-apps). Related: [updating.md](updating.md), [proxy.md](proxy.md), [quit.md](quit.md), [approval.md](approval.md).
 
 ## Purpose
 
 Start, stop and restart approved apps, watch them until they are ready, keep their logs and show
-why a start failed. The update before a start arrives with `updating.md` (M4); until then a start
-runs the folder as it is.
+why a start failed. The update before each start is in [updating.md](updating.md).
 
 Differs from the spec: the page opens the app's tab when Start is pressed, not when the app is up.
 A tab opened later is not a user click, and browsers block it. The tab shows HomeBase's
@@ -52,7 +51,7 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
    `http://<id>.localhost:4300`.
 2. `Manager.begin` refuses unless the app is approved, valid, unique and stopped or failed; sets
    `updating` and returns 202.
-3. `launch` checks approval again, runs `Tools.Check`, reads the head commit, then `spawn` picks
+3. `prepare` runs the update ([updating.md](updating.md)); `launch` checks approval again, runs `Tools.Check`, reads the head commit, then `spawn` picks
    the port (a free one, or the manifest port, failing with the holder named when it is taken),
    starts the command with `--port N --no-browser`, `HOMEBASE=1` and `HOMEBASE_URL`, and stores
    the run.

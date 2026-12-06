@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0] - 2026-12-06
+
+- Every Start fetches the app's branch and fast-forwards a clean clone first; the card shows the
+  outcome, or why the update was skipped (local changes, another branch, diverged, offline, no
+  access).
+- "Run last working version" after an update breaks an app: it runs the last commit that came up,
+  and the next Start returns the folder to its branch.
+- A start command changed by an update asks for approval again before it runs.
+
 ## [0.3.0] - 2026-12-06
 
 - Start, Stop, Restart, Open and Details for each app: the app runs in its own process group or

@@ -138,6 +138,7 @@ func run(ctx context.Context, o options, e env) error {
 	defer stopApps()
 	reg := registry.New(git.Origin, apps, log)
 	conf.SetWatcher(reg)
+	apps.SetReloader(reg.Reload)
 	if err := reg.Start(ctx, conf.AppsDir()); err != nil {
 		return fmt.Errorf("watch apps folder %s: %w", conf.AppsDir(), err)
 	}
