@@ -247,3 +247,45 @@ func TestParseTopics(t *testing.T) {
 		t.Fatal("not capped")
 	}
 }
+
+// A snapshot that calls back into code that publishes (like the supervisor taking its lock while
+// another goroutine publishes under it) must not deadlock, and a frame published while the
+// snapshot is built must follow it.
+func TestSnapshotRunsOutsideHubLock(t *testing.T) {
+	h := events.NewHub(events.Options{})
+	inSnap, release := make(chan struct{}), make(chan struct{})
+	h.SetSnapshot(func(string) (string, any, bool) {
+		close(inSnap)
+		<-release
+		return events.Log, map[string]any{"snap": true}, true
+	})
+	got := make(chan *events.Subscription, 1)
+	go func() { got <- h.Subscribe("app1") }()
+	<-inSnap
+	pub := make(chan struct{})
+	go func() {
+		_ = h.PublishTopic("app1", events.Log, map[string]int{"n": 1})
+		_ = h.Clients()
+		close(pub)
+	}()
+	select {
+	case <-pub:
+	case <-time.After(2 * time.Second):
+		t.Fatal("publish blocked while a snapshot was being built")
+	}
+	close(release)
+	var s *events.Subscription
+	select {
+	case s = <-got:
+	case <-time.After(2 * time.Second):
+		t.Fatal("subscribe did not return")
+	}
+	first, second := string(<-s.C), string(<-s.C)
+	if !strings.Contains(first, `"snap":true`) || !strings.Contains(second, `"n":1`) {
+		t.Fatalf("order: %q then %q", first, second)
+	}
+	_ = h.PublishTopic("app1", events.Log, map[string]int{"n": 2})
+	if !strings.Contains(string(<-s.C), `"n":2`) {
+		t.Fatal("live frame after subscribe")
+	}
+}

@@ -72,8 +72,12 @@ func TestStartStopEndsTheWholeTree(t *testing.T) {
 	}
 	child, _ := strconv.Atoi(out.waitFor(t, regexp.MustCompile(`^child pid (\d+)$`))[1])
 	out.waitFor(t, regexp.MustCompile(`^listening on`))
-	if p.PID <= 0 || p.Group <= 0 || !Alive(child, 0) || !Alive(p.PID, p.StartTime) {
-		t.Fatalf("pid %d group %d child alive %v", p.PID, p.Group, Alive(child, 0))
+	childStart, err := StartTime(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.PID <= 0 || p.Group <= 0 || !Alive(child, childStart) || !Alive(p.PID, p.StartTime) {
+		t.Fatalf("pid %d group %d child alive %v", p.PID, p.Group, Alive(child, childStart))
 	}
 	if h, ok := PortHolder(port); ok && h.PID != p.PID {
 		t.Fatalf("holder %+v, want pid %d", h, p.PID)
@@ -85,7 +89,7 @@ func TestStartStopEndsTheWholeTree(t *testing.T) {
 		t.Fatal("Stop returned before the process ended")
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for Alive(child, 0) {
+	for Alive(child, childStart) {
 		if time.Now().After(deadline) {
 			t.Fatal("child survived Stop")
 		}
@@ -125,6 +129,15 @@ func TestStartErrors(t *testing.T) {
 	if Alive(0, 0) || Alive(-1, 0) {
 		t.Fatal("invalid pid alive")
 	}
+	if Alive(os.Getpid(), 0) {
+		t.Fatal("a process with no recorded start time must never match")
+	}
+	if !Alive(os.Getpid(), mustStartTime(t, os.Getpid())) {
+		t.Fatal("own process with its start time")
+	}
+	if Alive(os.Getpid(), mustStartTime(t, os.Getpid())+1) {
+		t.Fatal("different start time matched")
+	}
 }
 
 func TestStopGroupOfALeftoverTree(t *testing.T) {
@@ -162,4 +175,13 @@ func TestHolderText(t *testing.T) {
 	if txt != "" && !strings.Contains(txt, "pid "+strconv.Itoa(os.Getpid())) {
 		t.Fatalf("holder of own port: %q", txt)
 	}
+}
+
+func mustStartTime(t *testing.T, pid int) int64 {
+	t.Helper()
+	st, err := StartTime(pid)
+	if err != nil {
+		t.Skip("start time not supported here")
+	}
+	return st
 }

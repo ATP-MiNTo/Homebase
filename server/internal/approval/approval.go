@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 )
 
-// Input is what an approval covers: the app's id, its origin, the start command for this OS and
-// its direct port (0 when proxied). A change to any of them needs a new approval.
+// Input is what an approval covers: the app's id, the absolute cleaned path of its folder, its
+// origin, the start command for this OS and its direct port (0 when proxied). A change to any of
+// them needs a new approval, so a different folder with the same id and command is not approved.
 type Input struct {
 	ID      string   `json:"id"`
+	Folder  string   `json:"folder"`
 	Origin  string   `json:"origin"`
 	Command []string `json:"command"`
 	Port    int      `json:"port"`

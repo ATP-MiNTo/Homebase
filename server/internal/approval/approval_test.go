@@ -14,6 +14,7 @@ func TestFingerprint(t *testing.T) {
 		{ID: "a", Origin: base.Origin, Command: []string{"sh", "evil.sh"}},
 		{ID: "a", Origin: base.Origin, Command: []string{"sh start.sh"}},
 		{ID: "a", Origin: base.Origin, Command: base.Command, Port: 4317},
+		{ID: "a", Folder: "/apps/other", Origin: base.Origin, Command: base.Command},
 	}
 	for _, c := range changes {
 		if Fingerprint(c) == fp {

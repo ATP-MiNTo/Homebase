@@ -238,3 +238,34 @@ func TestEntryEqual(t *testing.T) {
 		t.Fatal("Equal errors")
 	}
 }
+
+// After Close no timer read reaches the listener, and Close waits for one in flight.
+func TestCloseStopsTimersAndWaits(t *testing.T) {
+	dir := t.TempDir()
+	calls := 0
+	r := newRec()
+	reg := New(origins(&calls), r, discard)
+	reg.SetDebounce(100 * time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := reg.Start(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	r.wait(t)
+	mkApp(t, dir, "late", good, true)
+	time.Sleep(30 * time.Millisecond) // the event has armed a timer
+	reg.Close()
+	time.Sleep(300 * time.Millisecond)
+	r.mu.Lock()
+	n := len(r.changes)
+	r.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d changes after Close", n)
+	}
+	reg.Rescan() // refused after Close
+	select {
+	case <-r.ch:
+		t.Fatal("Rescan reached the listener after Close")
+	default:
+	}
+}

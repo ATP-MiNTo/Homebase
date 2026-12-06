@@ -91,6 +91,9 @@ type Subscription struct {
 	once   sync.Once
 	hub    *Hub
 	topics []string
+	// held collects live frames while Subscribe builds the snapshot outside the hub lock.
+	held    [][]byte
+	holding bool
 }
 
 // Done is closed when the subscription ends: the client left, fell behind, or the hub closed.
@@ -139,12 +142,20 @@ func (h *Hub) publish(topic, event string, payload any) error {
 		if topic != "" && !slices.Contains(s.topics, topic) {
 			continue
 		}
-		select {
-		case s.C <- f:
-		default:
-			delete(h.subs, s)
-			s.once.Do(func() { close(s.done) })
+		if s.holding {
+			if len(s.held) < cap(s.C) {
+				s.held = append(s.held, f)
+				continue
+			}
+		} else {
+			select {
+			case s.C <- f:
+				continue
+			default:
+			}
 		}
+		delete(h.subs, s)
+		s.once.Do(func() { close(s.done) })
 	}
 	return nil
 }
@@ -169,8 +180,8 @@ func (h *Hub) Subscribe(topics ...string) *Subscription {
 		done: make(chan struct{}), hub: h, topics: topics,
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if h.closed {
+		h.mu.Unlock()
 		s.once.Do(func() { close(s.done) })
 		return s
 	}
@@ -182,16 +193,41 @@ func (h *Hub) Subscribe(topics ...string) *Subscription {
 	for _, n := range names {
 		s.C <- h.last[n]
 	}
-	if h.snapshot != nil {
-		for _, t := range topics {
-			if event, payload, ok := h.snapshot(t); ok {
-				if data, err := json.Marshal(payload); err == nil {
-					s.C <- frame(event, data)
-				}
+	snap := h.snapshot
+	s.holding = snap != nil && len(topics) > 0
+	h.subs[s] = struct{}{}
+	h.mu.Unlock()
+	if !s.holding {
+		return s
+	}
+	// The snapshot may take other locks (the supervisor's) and read files, so it runs without
+	// h.mu. The subscriber is already registered and holds live frames meanwhile; they follow the
+	// snapshot in order, so none is lost. A line published just before the snapshot may arrive
+	// twice (once in each); the page treats the snapshot as a reset, never as the only copy.
+	var snaps [][]byte
+	for _, t := range topics {
+		if event, payload, ok := snap(t); ok {
+			if data, err := json.Marshal(payload); err == nil {
+				snaps = append(snaps, frame(event, data))
 			}
 		}
 	}
-	h.subs[s] = struct{}{}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s.holding = false
+	if _, ok := h.subs[s]; !ok {
+		return s
+	}
+	for _, f := range append(snaps, s.held...) {
+		select {
+		case s.C <- f:
+		default:
+			delete(h.subs, s)
+			s.once.Do(func() { close(s.done) })
+			return s
+		}
+	}
+	s.held = nil
 	return s
 }
 

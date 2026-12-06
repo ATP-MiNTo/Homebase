@@ -96,12 +96,38 @@ type Registry struct {
 	timers  map[string]*time.Timer
 	watcher *fsnotify.Watcher
 	ctx     context.Context
+	closed  bool
+	work    sync.WaitGroup // scans and timer reads that may still call the listener
 }
 
 // New returns a registry. Call Start to scan and watch.
 func New(origin OriginFunc, listener Listener, log *slog.Logger) *Registry {
 	return &Registry{origin: origin, listener: listener, log: log, debounce: Debounce,
 		entries: map[string]Entry{}, timers: map[string]*time.Timer{}}
+}
+
+// enter registers one piece of work that calls the listener; false once the registry is closed.
+func (r *Registry) enter() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return false
+	}
+	r.work.Add(1)
+	return true
+}
+
+// Close stops the timers and waits for reads in flight, so nothing reaches the listener (and the
+// database behind it) afterwards. Call it before the database is closed.
+func (r *Registry) Close() {
+	r.mu.Lock()
+	r.closed = true
+	for _, t := range r.timers {
+		t.Stop()
+	}
+	clear(r.timers)
+	r.mu.Unlock()
+	r.work.Wait()
 }
 
 // SetDebounce changes the quiet period, for tests.
@@ -162,6 +188,10 @@ func (r *Registry) SetDir(dir string) error {
 
 // Rescan reads every folder again and replaces the list.
 func (r *Registry) Rescan() {
+	if !r.enter() {
+		return
+	}
+	defer r.work.Done()
 	r.mu.Lock()
 	dir, ctx, w := r.dir, r.ctx, r.watcher
 	r.mu.Unlock()
@@ -315,8 +345,15 @@ func (r *Registry) onEvent(ev fsnotify.Event) {
 	r.timers[folder] = time.AfterFunc(r.debounce, func() {
 		r.mu.Lock()
 		delete(r.timers, folder)
-		current := r.dir
+		current, closed := r.dir, r.closed
+		if !closed {
+			r.work.Add(1)
+		}
 		r.mu.Unlock()
+		if closed {
+			return
+		}
+		defer r.work.Done()
 		if current == dir && ctx.Err() == nil {
 			r.refresh(ctx, dir, folder)
 		}
