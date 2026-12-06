@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.2] - 2026-12-07
+
+- The GitHub token now reaches git: askpass mode starts from the environment, and answers only
+  the exact github.com prompts.
+- An authenticated fetch reads the clone's own git config first and offers the token only when
+  every key is on an allowlist; it fetches the checked URL directly, with https only, submodules,
+  credential helpers and proxies off.
+- Git runs with repository hooks and fsmonitor off; a `.git` that is a file is never opened.
+- A refused GitHub sign-in spends its state; a cancelled request cannot lose a rotated refresh
+  token; a finished clone is never moved over a folder created meanwhile (Linux).
+- Approval is bound to the app's folder path, so existing apps are approved once more.
+- Start commands refuse control and Unicode format characters, and the approval dialog shows each
+  argument on its own.
+- Opening a log panel can no longer deadlock the server or repeat log lines; a running app whose
+  homebase.json breaks can still be stopped; Stop during an update never kills git mid-write.
+- Leftover cleanup never stops a process with an unknown start time; registry timers stop before
+  the database closes.
+- The page refetches app state after every event stream reopen, and the run list only when a run
+  starts or ends.
+
 ## [0.6.1] - 2026-12-06
 
 - A Start reads the clone's git state with two git commands instead of four.
