@@ -74,3 +74,21 @@ export async function openSession(): Promise<Session> {
   setCsrf(session.csrf);
   return session;
 }
+
+export interface OAuthFinish {
+  code?: string;
+  state?: string;
+  error?: string;
+}
+
+/**
+ * Reads GitHub's answer from /oauth/finish/ and clears it from the address bar before anything
+ * else runs, so the code never stays in history. Null on any other page.
+ */
+export function takeOAuthFinish(): OAuthFinish | null {
+  if (!window.location.pathname.startsWith('/oauth/finish')) return null;
+  const q = new URLSearchParams(window.location.search);
+  history.replaceState(null, '', '/');
+  const pick = (k: string) => q.get(k) ?? undefined;
+  return { code: pick('code'), state: pick('state'), error: pick('error') };
+}

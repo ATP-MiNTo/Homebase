@@ -145,3 +145,36 @@ func TestFetchFailures(t *testing.T) {
 		t.Error("plain error")
 	}
 }
+
+func TestCloneStreamsProgressAndNeverUsesTheTokenOffGitHub(t *testing.T) {
+	origin, _ := remote(t)
+	base := filepath.Dir(origin)
+	if err := os.MkdirAll(filepath.Join(base, "o"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(origin, filepath.Join(base, "o", "r.git")); err != nil {
+		t.Fatal(err)
+	}
+	asked := false
+	g := &Git{CloneBase: filepath.ToSlash(base) + "/", Askpass: "unused", Token: func(context.Context) string {
+		asked = true
+		return "secret"
+	}}
+	dest := filepath.Join(t.TempDir(), "r")
+	var lines []string
+	if err := g.Clone(context.Background(), "o", "r", dest, func(l string) { lines = append(lines, l) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if asked {
+		t.Fatal("token offered to a non-GitHub origin")
+	}
+	if len(lines) == 0 {
+		t.Fatal("no progress lines")
+	}
+	if err := g.Clone(context.Background(), "o", "missing", filepath.Join(t.TempDir(), "x"), nil); err == nil {
+		t.Fatal("missing repository cloned")
+	}
+}

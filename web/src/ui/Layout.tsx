@@ -39,3 +39,16 @@ export function Meta({ label, children }: { label: string; children: ReactNode }
 export function Code({ children }: { children: ReactNode }) {
   return <code className={styles.code}>{children}</code>;
 }
+
+/** A plain list of rows, each with its content and actions spread apart. */
+export function List({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <ul className={styles.list} aria-label={label}>
+      {children}
+    </ul>
+  );
+}
+
+export function ListItem({ children }: { children: ReactNode }) {
+  return <li className={styles.item}>{children}</li>;
+}

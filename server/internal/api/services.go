@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/auth"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/github"
 )
 
 // Apps is the app list and lifecycle (registry and supervisor). Errors are the sentinels of
@@ -32,5 +34,19 @@ type SettingsService interface {
 	Put(ctx context.Context, in gen.Settings) (gen.Settings, error)
 }
 
-// GitHubService is GitHub sign-in, the repository list and cloning.
-type GitHubService interface{}
+// GitHubService is GitHub sign-in (package auth), the repository list and cloning (package
+// github).
+type GitHubService interface {
+	Client() (auth.Client, error)
+	SetClient(c auth.Client) error
+	CallbackURL() string
+	Start(ctx context.Context, sessionKey string) (string, error)
+	Complete(ctx context.Context, code, state, sessionKey string) error
+	SetPAT(ctx context.Context, token string) error
+	Account() (auth.Account, error)
+	SignOut() error
+	Repos(ctx context.Context, q string, refresh bool) ([]github.Repo, error)
+	// Forget drops the cached repository list after the account changed.
+	Forget()
+	Clone(owner, repo string) error
+}

@@ -12,6 +12,7 @@ import {
 } from '../api/hooks';
 import type { App } from '../api/types';
 import { Button, Notice, Page, Row, Section, Stack, Toolbar } from '../ui';
+import { AddFromGitHub } from './AddFromGitHub';
 import { AppCard, type AppActions } from './AppCard';
 import { AppDrawer } from './AppDrawer';
 import { ApprovalDialog } from './ApprovalDialog';
@@ -21,6 +22,9 @@ import { SettingsDrawer } from './SettingsDrawer';
 
 export interface HomeProps {
   version: string;
+  /** A sentence to show on arrival, such as the result of a GitHub sign-in. */
+  notice?: string;
+  noticeFailed?: boolean;
 }
 
 /**
@@ -38,7 +42,7 @@ function pendingTab(): { go: (url: string) => void; close: () => void } {
   };
 }
 
-export function Home({ version }: HomeProps) {
+export function Home({ version, notice, noticeFailed }: HomeProps) {
   const apps = useApps();
   const orphans = useOrphans();
   const stopOrphans = useStopOrphans();
@@ -49,7 +53,8 @@ export function Home({ version }: HomeProps) {
   const quit = useQuit();
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(Boolean(notice));
+  const [addOpen, setAddOpen] = useState(false);
   const [quitOpen, setQuitOpen] = useState(false);
   const quitButton = useRef<HTMLButtonElement>(null);
 
@@ -105,6 +110,7 @@ export function Home({ version }: HomeProps) {
     <Page
       header={
         <Toolbar title="HomeBase">
+          <Button onClick={() => setAddOpen(true)}>Add from GitHub</Button>
           <Button onClick={() => setSettingsOpen(true)}>Settings</Button>
           <Button ref={quitButton} onClick={() => setQuitOpen(true)}>
             Quit
@@ -113,6 +119,7 @@ export function Home({ version }: HomeProps) {
       }
     >
       <Stack>
+        {notice ? <Notice tone={noticeFailed ? 'danger' : 'info'}>{notice}</Notice> : null}
         {apps.isError ? <Notice tone="danger">{apps.error.message}</Notice> : null}
         {actionError ? <Notice tone="danger">{actionError.message}</Notice> : null}
         {orphans.data && orphans.data.length > 0 ? (
@@ -154,6 +161,15 @@ export function Home({ version }: HomeProps) {
       ) : null}
       {detailApp ? <AppDrawer app={detailApp} onClose={() => setDetail(null)} /> : null}
       {settingsOpen ? <SettingsDrawer onClose={() => setSettingsOpen(false)} /> : null}
+      {addOpen ? (
+        <AddFromGitHub
+          onClose={() => setAddOpen(false)}
+          onOpenSettings={() => {
+            setAddOpen(false);
+            setSettingsOpen(true);
+          }}
+        />
+      ) : null}
       {quitOpen ? (
         <QuitDialog
           running={running}

@@ -61,5 +61,5 @@ flowchart LR
 | Proxy and addresses | [features/proxy.md](features/proxy.md) | Built |
 | Quit and leftover apps | [features/quit.md](features/quit.md) | Built |
 | Updating and rollback | [features/updating.md](features/updating.md) | Built |
-| GitHub sign-in and Add from GitHub | `features/github.md` | Not built |
-| Settings | [features/settings.md](features/settings.md) | Partial |
+| GitHub sign-in and Add from GitHub | [features/github.md](features/github.md) | Built |
+| Settings | [features/settings.md](features/settings.md) | Built |

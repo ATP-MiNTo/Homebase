@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -19,8 +20,10 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/auth"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/github"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/gitops"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/logging"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/netguard"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proxy"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/registry"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/secrets"
@@ -116,7 +119,18 @@ func run(ctx context.Context, o options, e env) error {
 	if err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
-	git := &gitops.Git{}
+	// GitHub sign-in, the repository list and clones (TECH_SPEC 10, 7.5, 7.6). Outbound HTTP goes
+	// through netguard only; git gets the token through askpass, for one command at a time.
+	httpClient := netguard.New().Client()
+	ghAPI := &github.Client{HTTP: httpClient}
+	signIn := auth.NewGitHub(auth.GitHubConfig{Secrets: sec, States: db, HTTP: httpClient, API: ghAPI,
+		Clock: e.clock, Rand: e.rand, Port: 4300})
+	git := &gitops.Git{Token: signIn.GitToken}
+	if exe, err := os.Executable(); err == nil {
+		git.Askpass = exe
+	} else {
+		log.Warn("askpass unavailable: git uses its own credentials only", "err", err)
+	}
 	apps, err := supervisor.New(ctx, supervisor.Config{
 		Store: db, Publisher: hub, Topics: hub, Log: log, Clock: e.clock,
 		Tools: tools.New(nil), Git: git, DataDir: dir,
@@ -143,6 +157,10 @@ func run(ctx context.Context, o options, e env) error {
 		return fmt.Errorf("watch apps folder %s: %w", conf.AppsDir(), err)
 	}
 
+	addRepos := github.NewService(github.ServiceConfig{API: ghAPI, Tokens: signIn, Git: git, Publish: hub,
+		AppsDir: conf.AppsDir, TempDir: registry.TempDir, Clock: e.clock, Log: log, Event: events.Clone, Base: ctx})
+	defer addRepos.Wait()
+
 	handler, err := api.New(api.Config{
 		Version:  e.version,
 		Sessions: sessions,
@@ -150,6 +168,7 @@ func run(ctx context.Context, o options, e env) error {
 		Store:    db,
 		Apps:     apps,
 		Settings: conf,
+		GitHub:   gitHubService{signIn, addRepos},
 		Proxy:    proxy.New(apps, log),
 		Events:   hub,
 		Web:      webui.WebFS(),
@@ -192,6 +211,12 @@ func run(ctx context.Context, o options, e env) error {
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// gitHubService joins sign-in and Add from GitHub into the API's GitHubService.
+type gitHubService struct {
+	*auth.GitHub
+	*github.Service
 }
 
 func openPage(url string, o options, e env) {

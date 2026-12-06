@@ -1,13 +1,26 @@
-import { useEffect, useState } from 'react';
-import { ApiError, openSession } from './api/client';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ApiError,
+  openSession,
+  takeOAuthFinish,
+  type OAuthFinish as FinishParams,
+} from './api/client';
 import type { Session } from './api/types';
 import { Home } from './screens/Home';
+import { OAuthFinish } from './screens/OAuthFinish';
 import { Notice, Page, Toolbar } from './ui';
 
 type Boot =
   { kind: 'loading' } | { kind: 'ready'; session: Session } | { kind: 'error'; message: string };
 
 let opening: Promise<Session> | null = null;
+let finish: FinishParams | null | undefined;
+
+/** GitHub's answer, read once per page load. */
+function finishOnce(): FinishParams | null {
+  if (finish === undefined) finish = takeOAuthFinish();
+  return finish;
+}
 
 /** Opens the session once per page load, even under StrictMode's double effects. */
 function sessionOnce(): Promise<Session> {
@@ -17,6 +30,12 @@ function sessionOnce(): Promise<Session> {
 
 export function App() {
   const [boot, setBoot] = useState<Boot>({ kind: 'loading' });
+  const [oauth, setOAuth] = useState(finishOnce);
+  const [notice, setNotice] = useState<{ message: string; failed: boolean } | null>(null);
+  const onFinished = useCallback((message: string, failed: boolean) => {
+    setOAuth(null);
+    setNotice({ message, failed });
+  }, []);
   useEffect(() => {
     sessionOnce().then(
       (session) => setBoot({ kind: 'ready', session }),
@@ -38,5 +57,8 @@ export function App() {
       </Page>
     );
   }
-  return <Home version={boot.session.version} />;
+  if (oauth) return <OAuthFinish params={oauth} onDone={onFinished} />;
+  return (
+    <Home version={boot.session.version} notice={notice?.message} noticeFailed={notice?.failed} />
+  );
 }

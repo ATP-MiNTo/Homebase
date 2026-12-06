@@ -1,11 +1,11 @@
 # Settings
 
-Status: Partial. PRD: [5.10](../PRD.md#510-settings). Spec: [13](../TECH_SPEC.md#13-api), [14.1](../TECH_SPEC.md#141-screens). Related: [discovery.md](discovery.md).
+Status: Built. PRD: [5.10](../PRD.md#510-settings). Spec: [13](../TECH_SPEC.md#13-api), [14.1](../TECH_SPEC.md#141-screens). Related: [discovery.md](discovery.md), [github.md](github.md).
 
 ## Purpose
 
-The Settings drawer changes the apps folder and signs every browser out. GitHub setup and sign-in
-arrive with `github.md` (M5).
+The Settings drawer changes the apps folder, holds GitHub setup and sign-in (see
+[github.md](github.md)) and signs every browser out.
 
 ## Data model
 
@@ -21,6 +21,8 @@ arrive with `github.md` (M5).
   `GetSettings`, `PutSettings`.
 - [web/src/screens/SettingsDrawer.tsx](../../web/src/screens/SettingsDrawer.tsx) - apps folder
   form and "Sign out of all browsers".
+- [web/src/screens/GitHubSettings.tsx](../../web/src/screens/GitHubSettings.tsx) - GitHub App
+  client, sign-in, token and sign-out (flows in [github.md](github.md)).
 
 ## Key flows
 
@@ -42,3 +44,4 @@ None.
 
 - [server/internal/settings/settings_test.go](../../server/internal/settings/settings_test.go)
 - [server/internal/api/apps_test.go](../../server/internal/api/apps_test.go)
+- [web/src/screens/GitHub.test.tsx](../../web/src/screens/GitHub.test.tsx) - the GitHub section.

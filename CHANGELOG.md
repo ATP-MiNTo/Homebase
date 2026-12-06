@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0] - 2026-12-06
+
+- GitHub sign-in with HomeBase's own GitHub App (state, PKCE and token refresh), or a personal
+  access token, set up from Settings.
+- Add from GitHub: search the repositories the account can reach and clone one into the apps
+  folder with live progress; a failed clone leaves nothing behind.
+- git gets the GitHub token for github.com remotes only, for one command at a time.
+
 ## [0.4.0] - 2026-12-06
 
 - Every Start fetches the app's branch and fast-forwards a clean clone first; the card shows the

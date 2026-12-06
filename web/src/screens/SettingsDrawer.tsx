@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import { useRevokeAll, useSaveSettings, useSettings } from '../api/hooks';
 import { Button, Drawer, Notice, Row, Stack, TextField } from '../ui';
+import { GitHubSettings } from './GitHubSettings';
 
 export interface SettingsDrawerProps {
   onClose: () => void;
@@ -48,6 +49,7 @@ export function SettingsDrawer({ onClose }: SettingsDrawerProps) {
       <Stack>
         {settings.data ? <AppsFolderForm initial={settings.data.appsDir} /> : null}
         {settings.isError ? <Notice tone="danger">{settings.error.message}</Notice> : null}
+        <GitHubSettings />
         <Row>
           <Button variant="danger" onClick={() => revoke.mutate()} disabled={revoke.isPending}>
             Sign out of all browsers

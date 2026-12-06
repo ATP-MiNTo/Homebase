@@ -94,3 +94,16 @@ func (g *Git) CheckoutDetach(ctx context.Context, dir, commit string) error {
 	_, err := g.run(ctx, runOpts{dir: dir, timeout: LocalTimeout}, "checkout", "--detach", commit, "--")
 	return err
 }
+
+// Clone clones a GitHub repository into dest over HTTPS (TECH_SPEC 7.6), with the signed-in token
+// offered through askpass. progress receives git's progress lines. dest must not exist.
+func (g *Git) Clone(ctx context.Context, owner, repo, dest string, progress func(line string)) error {
+	base := g.CloneBase
+	if base == "" {
+		base = "https://github.com/"
+	}
+	origin := base + owner + "/" + repo + ".git"
+	_, err := g.run(ctx, runOpts{timeout: NetworkTimeout, withAuth: IsGitHubHTTPS(origin), stdout: progress},
+		"clone", "--no-tags", "--progress", "--", origin, dest)
+	return err
+}

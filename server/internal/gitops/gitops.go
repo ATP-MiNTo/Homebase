@@ -31,7 +31,10 @@ type Git struct {
 	// git-askpass mode. Empty disables token use.
 	Askpass string
 	// Token returns the GitHub token when signed in, or "".
-	Token func() string
+	Token func(ctx context.Context) string
+	// CloneBase is where Clone finds repositories: "https://github.com/" when empty. Tests and the
+	// e2e build point it at a folder of bare repositories.
+	CloneBase string
 }
 
 // Error is a failed git command with its stderr.
@@ -50,6 +53,9 @@ func (e *Error) Error() string {
 }
 
 func (e *Error) Unwrap() error { return e.Err }
+
+// StderrText is what git wrote to stderr.
+func (e *Error) StderrText() string { return e.Stderr }
 
 // Env returns the environment for a git child: HomeBase's own environment without any HOMEBASE_
 // variable, plus the fixed settings.
@@ -93,7 +99,7 @@ func (g *Git) run(ctx context.Context, o runOpts, args ...string) (string, error
 	full := make([]string, 0, len(args)+6)
 	env := Env(os.Environ())
 	if o.withAuth && g.Askpass != "" && g.Token != nil {
-		if tok := g.Token(); tok != "" {
+		if tok := g.Token(ctx); tok != "" {
 			// An empty helper list means no helper saves the token, and askpass answers the prompt.
 			full = append(full, "-c", "credential.helper=")
 			env = append(env, "GIT_ASKPASS="+g.Askpass, TokenEnv+"="+tok)
