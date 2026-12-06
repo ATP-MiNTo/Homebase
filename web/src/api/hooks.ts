@@ -97,6 +97,8 @@ export function useCloneProgress() {
   );
 }
 
+// A run begins, becomes ready or ends in these states; other changes leave the run list alone.
+const RUN_STATES = new Set<string>(['building', 'running', 'stopped', 'failed']);
 const MAX_LOG_LINES = 5000;
 let stream: EventStream | null = null;
 
@@ -122,7 +124,7 @@ export function useLiveEvents(openLogs: string[], enabled = true) {
         } else if (!cached || cached.version < e.version) {
           void qc.invalidateQueries({ queryKey: keys.apps });
         }
-        if (e.app.id)
+        if (e.app.id && RUN_STATES.has(e.app.state))
           void qc.invalidateQueries({ queryKey: keys.runs(e.app.id), refetchType: 'active' });
       },
       log: (e) => {

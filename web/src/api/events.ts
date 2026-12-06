@@ -19,7 +19,6 @@ export class EventStream {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private opened = false;
   private closed = false;
-  private switching = false;
 
   constructor(private readonly handlers: EventHandlers) {}
 
@@ -32,7 +31,6 @@ export class EventStream {
     if (next.join(',') === this.logs.join(',')) return;
     this.logs = next;
     if (this.source) {
-      this.switching = true;
       this.connect();
     }
   }
@@ -60,9 +58,8 @@ export class EventStream {
     source.addEventListener('log', parse(this.handlers.log));
     source.addEventListener('clone', parse(this.handlers.clone));
     source.onopen = () => {
-      // Any open after the first, except a switch of log streams, may have missed events.
-      if (this.opened && !this.switching) this.handlers.reconnected();
-      this.switching = false;
+      // Any open after the first, including a switch of log streams, may have missed events.
+      if (this.opened) this.handlers.reconnected();
       this.opened = true;
       this.retry = 0;
     };
