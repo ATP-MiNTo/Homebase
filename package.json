@@ -1,0 +1,27 @@
+{
+  "name": "homebase",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "node scripts/start.mjs",
+    "gen": "pnpm -C web gen && node scripts/gen-go.mjs",
+    "build": "pnpm -C web build",
+    "typecheck": "pnpm -C web typecheck",
+    "lint": "pnpm -C web lint",
+    "format:check": "prettier --check .",
+    "format": "prettier --write .",
+    "test:web": "pnpm -C web test",
+    "e2e": "pnpm -C e2e test",
+    "docs-check": "node scripts/check-docs.mjs",
+    "version-check": "node scripts/check-version.mjs",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test:web && pnpm build && pnpm docs-check && pnpm version-check",
+    "coverage-check": "node scripts/check-coverage.mjs"
+  },
+  "devDependencies": {
+    "prettier": "3.10.2"
+  }
+}

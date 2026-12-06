@@ -1,0 +1,185 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/gofrs/flock"
+
+	webui "github.com/ATP-MiNTo/HomeBase/server"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/api"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/auth"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/logging"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/secrets"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
+)
+
+// listenAddr is HomeBase's only address. The port is fixed: every app's browser data is tied to it.
+const listenAddr = "127.0.0.1:4300"
+
+type env struct {
+	stdout, stderr io.Writer
+	open           func(url string) error
+	clock          func() time.Time
+	rand           io.Reader
+	version        string
+	// prompt reads the passphrase of the encrypted secrets file when there is no keychain.
+	prompt secrets.Prompter
+}
+
+func launchURL(token string) string {
+	return api.HomeOrigin + "/auth/launch#t=" + token
+}
+
+func run(ctx context.Context, o options, e env) error {
+	ctx, quit := context.WithCancel(ctx)
+	defer quit()
+
+	dir, err := expandHome(o.dataDir)
+	if err != nil {
+		return fmt.Errorf("resolve data dir: %w", err)
+	}
+	if err := prepareDataDir(dir); err != nil {
+		return err
+	}
+	lock := flock.New(filepath.Join(dir, "homebase.lock"))
+	locked, err := lock.TryLock()
+	if err != nil {
+		return fmt.Errorf("lock data dir: %w", err)
+	}
+	if !locked {
+		return openRunning(dir, o, e)
+	}
+	defer func() { _ = lock.Unlock() }()
+	if err := checkPrivateFiles(dir); err != nil {
+		return err
+	}
+
+	log := slog.New(logging.NewRedactingHandler(slog.NewJSONHandler(e.stdout, nil)))
+	sec, backend, err := secrets.Open(dir, e.rand, e.prompt, log)
+	if err != nil {
+		return fmt.Errorf("secrets: %w", err)
+	}
+	log.Info("secrets backend", "backend", backend)
+
+	db, err := store.Open(filepath.Join(dir, "data.db"), e.clock)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			log.Error("close database", "err", err)
+		}
+	}()
+
+	ln, err := net.Listen("tcp4", listenAddr)
+	if err != nil {
+		if errors.Is(err, syscall.EADDRINUSE) || isAddrInUse(err) {
+			return fmt.Errorf("port 4300 is busy%s; HomeBase never moves to another port", holderText(4300))
+		}
+		return fmt.Errorf("listen on %s: %w", listenAddr, err)
+	}
+	defer func() { _ = ln.Close() }()
+
+	key, err := auth.LoadOrCreateKey(sec, e.rand)
+	if err != nil {
+		return fmt.Errorf("session key: %w", err)
+	}
+	sessions := auth.NewSessions(key, e.clock, e.rand, db, log)
+	if err := sessions.Load(ctx); err != nil {
+		return err
+	}
+	launcher, err := auth.NewLauncher(filepath.Join(dir, "launch.token"), 4300, e.clock, e.rand, log)
+	if err != nil {
+		return fmt.Errorf("launch token: %w", err)
+	}
+	defer func() { _ = launcher.Close() }()
+
+	hub := events.NewHub(events.Options{Replay: []string{events.Apps}})
+	handler, err := api.New(api.Config{
+		Version:  e.version,
+		Sessions: sessions,
+		Launcher: launcher,
+		Store:    db,
+		Events:   hub,
+		Web:      webui.WebFS(),
+		Quit:     quit,
+		Log:      log,
+		Clock:    e.clock,
+	})
+	if err != nil {
+		return err
+	}
+	srv := newHTTPServer(handler, log)
+	srv.RegisterOnShutdown(hub.Close)
+
+	rotateCtx, stopRotate := context.WithCancel(ctx)
+	rotated := make(chan struct{})
+	go func() {
+		defer close(rotated)
+		launcher.Run(rotateCtx)
+	}()
+	defer func() {
+		stopRotate()
+		<-rotated
+	}()
+
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+	openPage(launchURL(launcher.Current()), o, e)
+	log.Info("listening", "addr", ln.Addr().String(), "version", e.version)
+
+	select {
+	case err := <-served:
+		return fmt.Errorf("serve: %w", err)
+	case <-ctx.Done():
+	}
+	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutCtx); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	log.Info("stopped")
+	return nil
+}
+
+func openPage(url string, o options, e env) {
+	if o.noBrowser {
+		fmt.Fprintln(e.stderr, "Open", url)
+		return
+	}
+	if err := e.open(url); err != nil {
+		fmt.Fprintf(e.stderr, "Could not open the browser (%v). Open %s\n", err, url)
+	}
+}
+
+func newHTTPServer(h http.Handler, log *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		// WriteTimeout stays unset on purpose: SSE, proxied streams and websockets are long-lived.
+		IdleTimeout:    2 * time.Minute,
+		MaxHeaderBytes: 64 << 10,
+		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+}
+
+// openRunning handles a second start: it opens the browser on the running instance with the
+// newest launch token, then exits.
+func openRunning(dir string, o options, e env) error {
+	lf, err := auth.ReadLaunchFile(filepath.Join(dir, "launch.token"))
+	if err != nil {
+		return fmt.Errorf("HomeBase is already running but its launch file is unreadable: %w", err)
+	}
+	openPage(launchURL(lf.Token), o, e)
+	return nil
+}
