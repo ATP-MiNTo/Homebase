@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0] - 2026-12-06
+
+- End-to-end tests: the `e2e` build gains `--fake`, a fake GitHub and an in-memory vault, and
+  Playwright covers adding, running and restarting an app, update skips, the last working version,
+  a changed command, the quit dialog and Add from GitHub.
+- Add from GitHub refuses repository names that cannot be a folder on Windows.
+- CI also vets the `e2e` build.
+
 ## [0.5.0] - 2026-12-06
 
 - GitHub sign-in with HomeBase's own GitHub App (state, PKCE and token refresh), or a personal

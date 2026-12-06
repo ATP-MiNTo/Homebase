@@ -6,9 +6,10 @@ A local web page that lists my web app projects and starts any of them in one cl
 
 ## Repo map
 
-Built in 0.5.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
+Built in 0.6.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
 approval, list, settings), M3 (start, stop, health, logs, proxy, quit, leftover apps), M4
-(update on start, rollback) and M5 (GitHub sign-in, Add from GitHub, clone).
+(update on start, rollback), M5 (GitHub sign-in, Add from GitHub, clone) and M6 (e2e fakes,
+Playwright flows). RightRoom-3D is not yet on the protocol.
 
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.
 - `server/` - Go module. `cmd/homebase` (main), `internal/{api,auth,secrets,netguard,logging,store,
@@ -17,7 +18,8 @@ approval, list, settings), M3 (start, stop, health, logs, proxy, quit, leftover 
   `internal/testutil/testapp` is the small app the process tests run.
 - `web/` - Vite + React + TypeScript page, TanStack Query, embedded into the binary.
   `src/theme` tokens, `src/ui` presentational components, `src/screens`, `src/api`.
-- `e2e/` - Playwright specs for boundary flows only.
+- `e2e/` - Playwright specs for boundary flows only. `global-setup.ts` builds the `-tags e2e`
+  binary and the test app; `support/homebase.ts` starts one HomeBase with `--fake` per test.
 - `scripts/` - `start.sh`, `start.command`, `start.cmd`, `start.mjs` and check scripts.
 - `docs/` - PRD, tech spec, app protocol, architecture and one doc per feature in `docs/features/`.
 
@@ -42,7 +44,7 @@ node scripts/check-coverage.mjs # 90% gate for manifest, approval, update, proxy
 pnpm typecheck                  # also: lint, format:check, test:web, build
 pnpm docs-check                 # feature docs, links, index
 pnpm version-check              # VERSION and CHANGELOG; add `--base origin/main` to compare
-pnpm e2e                        # Playwright against the -tags e2e binary
+pnpm e2e                        # Playwright against the -tags e2e binary (PW_CHANNEL=msedge uses an installed browser)
 ```
 
 ## Security

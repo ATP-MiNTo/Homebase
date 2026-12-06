@@ -61,8 +61,8 @@ The page posts GitHub's `error` with the state, so a cancelled sign-in still spe
    once per five minutes (App token: installations, then each installation's repositories; token:
    `/user/repos`), sorted, de-duplicated and filtered by `q` on the server. Refresh skips the
    cache. A 401 marks the token so Settings asks for a new sign-in.
-7. Clone: `POST /api/clone` refuses a taken folder name, a name starting with a dot or a second
-   clone, then runs `git clone --no-tags --progress` into `.homebase-tmp/<random>` in the
+7. Clone: `POST /api/clone` refuses a taken folder name, a name starting or ending with a dot, a
+   name Windows keeps for devices (`CON`, `NUL`, `COM1`, ...) or a second clone, then runs `git clone --no-tags --progress` into `.homebase-tmp/<random>` in the
    background. Progress lines go out as `clone` events (at most ten a second within one phase).
    Success renames the folder into place and discovery picks it up; failure deletes it.
 
@@ -100,3 +100,5 @@ The page posts GitHub's `error` with the state, so a cancelled sign-in still spe
   error codes and the callback's shape checks.
 - [web/src/screens/GitHub.test.tsx](../../web/src/screens/GitHub.test.tsx) - Settings section,
   Add from GitHub and the finish page.
+- [e2e/specs/github.spec.ts](../../e2e/specs/github.spec.ts) - sign-in against the fake GitHub
+  and a clone of a private repository, in the `-tags e2e` build with `--fake`.

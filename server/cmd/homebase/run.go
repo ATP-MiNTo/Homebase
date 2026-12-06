@@ -75,11 +75,22 @@ func run(ctx context.Context, o options, e env) error {
 	}
 
 	log := slog.New(logging.NewRedactingHandler(slog.NewJSONHandler(e.stdout, nil)))
-	sec, backend, err := secrets.Open(dir, e.rand, e.prompt, log)
+	guard := netguard.New()
+	fk, err := startFakes(o, guard)
 	if err != nil {
-		return fmt.Errorf("secrets: %w", err)
+		return fmt.Errorf("fakes: %w", err)
 	}
-	log.Info("secrets backend", "backend", backend)
+	var sec secrets.Store
+	if fk != nil {
+		sec = fk.secrets
+		log.Warn("running with the fake GitHub", "api", fk.apiBase)
+	} else {
+		var backend string
+		if sec, backend, err = secrets.Open(dir, e.rand, e.prompt, log); err != nil {
+			return fmt.Errorf("secrets: %w", err)
+		}
+		log.Info("secrets backend", "backend", backend)
+	}
 
 	db, err := store.Open(filepath.Join(dir, "data.db"), e.clock)
 	if err != nil {
@@ -121,11 +132,16 @@ func run(ctx context.Context, o options, e env) error {
 	}
 	// GitHub sign-in, the repository list and clones (TECH_SPEC 10, 7.5, 7.6). Outbound HTTP goes
 	// through netguard only; git gets the token through askpass, for one command at a time.
-	httpClient := netguard.New().Client()
+	httpClient := guard.Client()
 	ghAPI := &github.Client{HTTP: httpClient}
+	var endpoints auth.Endpoints
+	git := &gitops.Git{}
+	if fk != nil {
+		ghAPI.APIBase, endpoints, git.CloneBase = fk.apiBase, fk.endpoints, fk.cloneBase
+	}
 	signIn := auth.NewGitHub(auth.GitHubConfig{Secrets: sec, States: db, HTTP: httpClient, API: ghAPI,
-		Clock: e.clock, Rand: e.rand, Port: 4300})
-	git := &gitops.Git{Token: signIn.GitToken}
+		Endpoints: endpoints, Clock: e.clock, Rand: e.rand, Port: 4300})
+	git.Token = signIn.GitToken
 	if exe, err := os.Executable(); err == nil {
 		git.Askpass = exe
 	} else {
@@ -212,6 +228,18 @@ func run(ctx context.Context, o options, e env) error {
 	log.Info("stopped")
 	return nil
 }
+
+// fakes is what the e2e build's --fake replaces: an in-memory vault, the fake GitHub's addresses
+// and a folder of bare repositories to clone from.
+type fakes struct {
+	secrets   secrets.Store
+	apiBase   string
+	endpoints auth.Endpoints
+	cloneBase string
+}
+
+// startFakes is replaced in the e2e build. Everywhere else there are no fakes.
+var startFakes = func(options, *netguard.Guard) (*fakes, error) { return nil, nil }
 
 // gitHubService joins sign-in and Add from GitHub into the API's GitHubService.
 type gitHubService struct {

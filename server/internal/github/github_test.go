@@ -180,7 +180,7 @@ func TestCloneIntoPlaceOrLeaveNothing(t *testing.T) {
 	ev := &events{}
 	s := NewService(ServiceConfig{Git: c, Publish: ev, AppsDir: func() string { return dir }, TempDir: ".homebase-tmp",
 		Clock: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Event: "clone"})
-	for _, bad := range []string{"", ".git", "..", "a/b"} {
+	for _, bad := range []string{"", ".git", "..", "a/b", "x.", "con", "Nul.txt", "COM1", "lpt9.md"} {
 		if err := s.Clone("o", bad); !errors.Is(err, ErrInvalidName) {
 			t.Errorf("%q: %v", bad, err)
 		}

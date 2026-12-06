@@ -86,3 +86,5 @@ None. Tool versions run local commands once per HomeBase run.
 - [server/internal/supervisor/logs_test.go](../../server/internal/supervisor/logs_test.go)
 - [server/internal/api/apps_test.go](../../server/internal/api/apps_test.go)
 - [web/src/screens/Run.test.tsx](../../web/src/screens/Run.test.tsx)
+- [e2e/specs/run.spec.ts](../../e2e/specs/run.spec.ts) - drop, review, start, stop and start again
+  with the app's browser data kept.

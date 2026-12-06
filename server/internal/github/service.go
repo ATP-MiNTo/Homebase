@@ -152,7 +152,8 @@ func filter(list []Repo, q string) []Repo {
 // result arrive as clone events. The clone goes to a temporary folder that discovery ignores and is
 // renamed into place only when it succeeded, so a failure leaves nothing behind.
 func (s *Service) Clone(owner, repo string) error {
-	if repo == "" || strings.HasPrefix(repo, ".") || strings.ContainsAny(repo, `/\`) {
+	if repo == "" || strings.HasPrefix(repo, ".") || strings.HasSuffix(repo, ".") || strings.ContainsAny(repo, `/\`) ||
+		reserved(repo) {
 		return ErrInvalidName
 	}
 	dir := s.cfg.AppsDir()
@@ -185,6 +186,18 @@ func (s *Service) Clone(owner, repo string) error {
 		s.run(owner, repo, tmp, dest)
 	}()
 	return nil
+}
+
+// reserved reports a name Windows keeps for devices (CON, NUL, COM1, ...), with or without an
+// extension, which cannot be a folder there.
+func reserved(name string) bool {
+	base, _, _ := strings.Cut(strings.ToUpper(name), ".")
+	switch base {
+	case "CON", "PRN", "AUX", "NUL":
+		return true
+	}
+	return len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) &&
+		base[3] >= '1' && base[3] <= '9'
 }
 
 func (s *Service) done() {

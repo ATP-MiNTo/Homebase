@@ -84,3 +84,5 @@ One `git fetch` per Start click. The GitHub token is offered through askpass onl
   errors.
 - [web/src/screens/Run.test.tsx](../../web/src/screens/Run.test.tsx) - the button and the update
   line.
+- [e2e/specs/update.spec.ts](../../e2e/specs/update.spec.ts) - local changes, a broken update with
+  the last working version, and a changed command asking for approval.

@@ -48,3 +48,5 @@ None.
 - [server/internal/supervisor/lifecycle_test.go](../../server/internal/supervisor/lifecycle_test.go)
   (`TestOrphansFromAnEarlierRun`)
 - [web/src/screens/Run.test.tsx](../../web/src/screens/Run.test.tsx) (quit dialog keys)
+- [e2e/specs/quit.spec.ts](../../e2e/specs/quit.spec.ts) - Esc, backdrop and Enter, then HomeBase
+  and its apps are gone.

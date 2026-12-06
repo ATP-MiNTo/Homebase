@@ -61,7 +61,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "app", Value: "1", Domain: "127.0.0.1", Path: "/"})
-		fmt.Fprintf(w, "testapp host=%s xfh=%s origin=%s", r.Host, r.Header.Get("X-Forwarded-Host"), r.Header.Get("Origin"))
+		fmt.Fprintf(w, "testapp host=%s xfh=%s origin=%s port=%d", r.Host, r.Header.Get("X-Forwarded-Host"),
+			r.Header.Get("Origin"), ln.Addr().(*net.TCPAddr).AddrPort().Port())
 	})
 	mux.HandleFunc("/redirect", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://"+r.Host+"/", http.StatusFound)
