@@ -38,7 +38,7 @@ func (w *watcher) SetDir(dir string) error {
 }
 
 func TestLoadDefaultsAndStored(t *testing.T) {
-	s, err := Load(context.Background(), memStore{})
+	s, err := Load(context.Background(), memStore{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,16 +46,24 @@ func TestLoadDefaultsAndStored(t *testing.T) {
 	if s.AppsDir() != def || filepath.Base(def) != "apps" {
 		t.Fatalf("default %s", s.AppsDir())
 	}
-	s, _ = Load(context.Background(), memStore{store.SettingAppsDir: "/x"})
+	s, _ = Load(context.Background(), memStore{store.SettingAppsDir: "/x"}, "/ignored")
 	if got, _ := s.Get(context.Background()); got.AppsDir != "/x" {
 		t.Fatalf("stored %s", got.AppsDir)
+	}
+	given := filepath.Join(t.TempDir(), "Connector")
+	s, err = Load(context.Background(), memStore{}, given)
+	if err != nil || s.AppsDir() != given {
+		t.Fatalf("given default %s %v", s.AppsDir(), err)
+	}
+	if _, err = Load(context.Background(), memStore{}, "relative"); err == nil {
+		t.Fatal("a relative default must be refused")
 	}
 }
 
 func TestPutValidatesSwitchesAndStores(t *testing.T) {
 	ctx := context.Background()
 	st := memStore{}
-	s, _ := Load(ctx, st)
+	s, _ := Load(ctx, st, "")
 	w := &watcher{}
 	s.SetWatcher(w)
 

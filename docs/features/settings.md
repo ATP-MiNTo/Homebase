@@ -9,7 +9,10 @@ The Settings drawer changes the apps folder, holds GitHub setup and sign-in (see
 
 ## Data model
 
-- `settings` table, key `apps_dir`, JSON string. Missing means `~/HomeBase/apps`.
+- `settings` table, key `apps_dir`, JSON string. Missing means the `--apps-dir` flag, or
+  `~/HomeBase/apps` without it. `scripts/start.mjs` passes `<repo>/Connector` unless the caller
+  gives `--apps-dir`, so the default apps folder is the repository's `Connector/`. Only its
+  `.gitkeep` is tracked; everything put in it is gitignored. A saved setting always wins.
 - API: `GET /api/settings` and `PUT /api/settings` with `Settings {appsDir}`. A bad value answers
   400 `invalid_setting` with `field: "appsDir"`.
 

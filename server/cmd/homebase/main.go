@@ -52,6 +52,7 @@ func main() {
 
 type options struct {
 	dataDir   string
+	appsDir   string
 	noBrowser bool
 }
 
@@ -63,6 +64,7 @@ func parseFlags(args []string, out io.Writer) (options, error) {
 	fs := flag.NewFlagSet("homebase", flag.ContinueOnError)
 	fs.SetOutput(out)
 	fs.StringVar(&o.dataDir, "data-dir", defaultDataDir, "directory for the lock, token, database and logs")
+	fs.StringVar(&o.appsDir, "apps-dir", "", "apps folder used until one is saved in Settings (default ~/HomeBase/apps)")
 	fs.BoolVar(&o.noBrowser, "no-browser", false, "print the launch URL instead of opening the browser")
 	if extraFlags != nil {
 		extraFlags(fs, &o)

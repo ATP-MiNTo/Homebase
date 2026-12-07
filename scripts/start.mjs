@@ -138,6 +138,12 @@ function build(version) {
   );
 }
 
+/** Adds the repository's Connector folder as the default apps folder unless one is given. */
+export function binArgs(args) {
+  const given = args.some((a) => a === '--apps-dir' || a.startsWith('--apps-dir='));
+  return given ? args : ['--apps-dir', join(root, 'Connector'), ...args];
+}
+
 function main() {
   const version = checkTools();
   const hash = sourceHash();
@@ -148,7 +154,7 @@ function main() {
   } else {
     console.log('==> sources unchanged, skipping build');
   }
-  const child = spawn(bin, process.argv.slice(2), { stdio: 'inherit' });
+  const child = spawn(bin, binArgs(process.argv.slice(2)), { stdio: 'inherit' });
   // Ctrl+C reaches HomeBase through the shared console; this process only waits for it.
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {});
   child.on('exit', (code) => process.exit(code ?? 1));
