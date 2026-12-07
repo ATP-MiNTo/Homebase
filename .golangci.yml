@@ -1,0 +1,40 @@
+version: '2'
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - govet
+    - gosec
+    - ineffassign
+    - revive
+    - staticcheck
+    - unused
+  exclusions:
+    generated: lax
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - errcheck
+          - bodyclose
+      # The test app and its builder run only in tests.
+      - path: internal/testutil/
+        linters:
+          - gosec
+      # Windows API calls pass pointers as uintptr by design.
+      - path: internal/proc/.*_windows\.go
+        linters:
+          - gosec
+        text: G103
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

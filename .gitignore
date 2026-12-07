@@ -1,0 +1,12 @@
+node_modules/
+bin/
+.build-hash
+web/dist/
+server/web/*
+!server/web/.gitkeep
+coverage/
+e2e/test-results/
+e2e/playwright-report/
+*.log
+.DS_Store
+e2e/.bin/

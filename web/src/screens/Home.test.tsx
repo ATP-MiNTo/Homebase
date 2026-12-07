@@ -1,0 +1,113 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeQueryClient } from '../api/hooks';
+import type { App, AppList } from '../api/types';
+import { Home } from './Home';
+
+class FakeEventSource {
+  static readonly CLOSED = 2;
+  readyState = 0;
+  addEventListener() {}
+  close() {}
+  set onerror(_: unknown) {}
+  set onopen(_: unknown) {}
+}
+
+const fp = 'a'.repeat(64);
+const base: App = { folder: 'x', state: 'stopped', offerLastGood: false };
+const list: AppList = {
+  version: 3,
+  appsDir: '/home/me/HomeBase/apps',
+  apps: [
+    {
+      ...base,
+      folder: 'illusion',
+      id: 'illusion',
+      name: 'Illusion',
+      state: 'needs_approval',
+      fingerprint: fp,
+      branch: 'main',
+      origin: 'https://github.com/o/illusion.git',
+      command: ['pnpm', 'dev', 'two words'],
+      address: 'http://illusion.localhost:4300',
+    },
+    { ...base, folder: 'room', id: 'room', name: 'Room', state: 'stopped', branch: 'main' },
+    {
+      ...base,
+      folder: 'broken',
+      state: 'invalid',
+      manifestError: { field: 'port', code: 'manifest_bad_port', message: 'must be 1024 to 65535' },
+    },
+    { ...base, folder: 'notes', state: 'not_set_up' },
+  ],
+};
+
+let calls: { method: string; url: string; body?: string }[] = [];
+
+beforeEach(() => {
+  calls = [];
+  vi.stubGlobal('EventSource', FakeEventSource);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ method: init?.method ?? 'GET', url, body: init?.body as string | undefined });
+      if (url === '/api/apps')
+        return new Response(JSON.stringify(list), { status: 200, headers: { ETag: '"v3"' } });
+      return new Response(null, { status: 204 });
+    }),
+  );
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function renderHome() {
+  return render(
+    <QueryClientProvider client={makeQueryClient()}>
+      <Home version="0.2.0" />
+    </QueryClientProvider>,
+  );
+}
+
+describe('Home', () => {
+  it('puts apps in their sections with their status', async () => {
+    renderHome();
+    const review = await screen.findByRole('region', { name: 'New, review before running' });
+    expect(within(review).getByText('Illusion')).toBeInTheDocument();
+    expect(within(review).getByText('Needs review')).toBeInTheDocument();
+    const apps = screen.getByRole('region', { name: 'Apps' });
+    expect(within(apps).getByText('Room')).toBeInTheDocument();
+    expect(
+      within(apps).getByText('homebase.json: port: must be 1024 to 65535'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Not set up' })).getByText('notes'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the exact command and approves the fingerprint that was shown', async () => {
+    const user = userEvent.setup();
+    renderHome();
+    await user.click(await screen.findByRole('button', { name: 'Review' }));
+    const dialog = screen.getByRole('dialog', { name: 'Run Illusion?' });
+    for (const arg of ['pnpm', 'dev', 'two words'])
+      expect(within(dialog).getByText(arg)).toBeInTheDocument();
+    expect(within(dialog).getByText('https://github.com/o/illusion.git')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    const post = calls.find((c) => c.method === 'POST');
+    expect(post?.url).toBe('/api/apps/illusion/approve');
+    expect(JSON.parse(post?.body ?? '{}')).toEqual({ fingerprint: fp });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('cancels the approval dialog with Escape', async () => {
+    const user = userEvent.setup();
+    renderHome();
+    await user.click(await screen.findByRole('button', { name: 'Review' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+});

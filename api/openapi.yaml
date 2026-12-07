@@ -1,0 +1,542 @@
+openapi: 3.0.3
+info:
+  title: HomeBase API
+  version: 0.1.0
+  description: >
+    Same-origin API of the HomeBase page at http://homebase.localhost:4300. Every request needs the
+    hb_session cookie except POST /api/session. Every non-GET request needs the X-HB-CSRF header and
+    an exact Origin. Errors are application/problem+json with a stable code.
+security:
+  - session: []
+paths:
+  /api/session:
+    get:
+      operationId: getSession
+      responses:
+        '200':
+          description: Session info and CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createSession
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SessionCreate' }
+      responses:
+        '204':
+          description: Session cookie set
+          headers:
+            Set-Cookie:
+              required: true
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/sessions/revoke-all:
+    post:
+      operationId: revokeAllSessions
+      responses:
+        '204': { description: Every session ended }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/apps:
+    get:
+      operationId: listApps
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: { type: string, maxLength: 64 }
+      responses:
+        '200':
+          description: App list from memory
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppList' }
+        '304': { description: Not modified }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/apps/{id}/approve:
+    post:
+      operationId: approveApp
+      parameters: [{ $ref: '#/components/parameters/AppId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApproveRequest' }
+      responses:
+        '204': { description: Approved }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/apps/{id}/approval:
+    delete:
+      operationId: forgetApproval
+      parameters: [{ $ref: '#/components/parameters/AppId' }]
+      responses:
+        '204': { description: Approval forgotten }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/apps/{id}/start:
+    post:
+      operationId: startApp
+      parameters: [{ $ref: '#/components/parameters/AppId' }]
+      responses:
+        '202': { description: Update and start begun; progress over SSE }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/apps/{id}/start-last-good:
+    post:
+      operationId: startLastGood
+      parameters: [{ $ref: '#/components/parameters/AppId' }]
+      responses:
+        '202': { description: Rollback start begun }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/apps/{id}/stop:
+    post:
+      operationId: stopApp
+      parameters: [{ $ref: '#/components/parameters/AppId' }]
+      responses:
+        '202': { description: Stop begun }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/apps/{id}/restart:
+    post:
+      operationId: restartApp
+      parameters: [{ $ref: '#/components/parameters/AppId' }]
+      responses:
+        '202': { description: Restart without update begun }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/apps/{id}/logs:
+    get:
+      operationId: getLogs
+      parameters: [{ $ref: '#/components/parameters/AppId' }]
+      responses:
+        '200':
+          description: Log lines of the current or last run
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LogLines' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: clearLogs
+      parameters: [{ $ref: '#/components/parameters/AppId' }]
+      responses:
+        '204': { description: Logs cleared }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/apps/{id}/runs:
+    get:
+      operationId: listRuns
+      parameters: [{ $ref: '#/components/parameters/AppId' }]
+      responses:
+        '200':
+          description: Last 50 runs, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [runs]
+                properties:
+                  runs:
+                    type: array
+                    items: { $ref: '#/components/schemas/Run' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/apps/{id}/reveal:
+    post:
+      operationId: revealApp
+      parameters: [{ $ref: '#/components/parameters/AppId' }]
+      responses:
+        '204': { description: Folder opened in the file manager }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/orphans:
+    get:
+      operationId: listOrphans
+      responses:
+        '200':
+          description: Leftover processes from an earlier run
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [orphans]
+                properties:
+                  orphans:
+                    type: array
+                    items: { $ref: '#/components/schemas/Orphan' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/orphans/stop:
+    post:
+      operationId: stopOrphans
+      responses:
+        '204': { description: Leftover processes stopped }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/tools:
+    get:
+      operationId: getTools
+      responses:
+        '200':
+          description: Detected tool versions
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [tools]
+                properties:
+                  tools:
+                    type: array
+                    items: { $ref: '#/components/schemas/Tool' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/settings:
+    get:
+      operationId: getSettings
+      responses:
+        '200':
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      operationId: putSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Settings' }
+      responses:
+        '200':
+          description: Settings saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Settings' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/setup:
+    get:
+      operationId: getSetup
+      responses:
+        '200':
+          description: GitHub App setup state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Setup' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/setup/github:
+    put:
+      operationId: putSetupGitHub
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupGitHub' }
+      responses:
+        '204': { description: Client credentials stored }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/oauth/complete:
+    post:
+      operationId: completeOAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OAuthComplete' }
+      responses:
+        '204': { description: Signed in }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/accounts:
+    get:
+      operationId: getAccounts
+      responses:
+        '200':
+          description: Connection state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Accounts' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/accounts/github:
+    delete:
+      operationId: signOutGitHub
+      responses:
+        '204': { description: Signed out of GitHub }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/github/pat:
+    put:
+      operationId: putGitHubPAT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PATRequest' }
+      responses:
+        '204': { description: Token stored }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/github/repos:
+    get:
+      operationId: listRepos
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: refresh
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Repositories the account can reach
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RepoList' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/clone:
+    post:
+      operationId: cloneRepo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CloneRequest' }
+      responses:
+        '202': { description: Clone begun; progress over SSE }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/quit:
+    post:
+      operationId: quit
+      responses:
+        '202': { description: 'Stopping every app, then exiting' }
+        default: { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: hb_session
+  parameters:
+    AppId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$' }
+  responses:
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [code, title, status]
+      properties:
+        code: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        field: { type: string }
+    Session:
+      type: object
+      additionalProperties: false
+      required: [csrf, version]
+      properties:
+        csrf: { type: string }
+        version: { type: string }
+    SessionCreate:
+      type: object
+      additionalProperties: false
+      required: [launchToken]
+      properties:
+        launchToken: { type: string, minLength: 1, maxLength: 128 }
+    AppState:
+      type: string
+      enum:
+        [
+          not_set_up,
+          invalid,
+          duplicate_id,
+          needs_approval,
+          stopped,
+          updating,
+          building,
+          running,
+          stopping,
+          failed,
+        ]
+    UpdateOutcome:
+      type: string
+      enum:
+        [
+          none,
+          up_to_date,
+          fast_forward,
+          return_to_branch,
+          rollback,
+          skip_offline,
+          skip_no_access,
+          skip_local_changes,
+          skip_other_branch,
+          skip_diverged,
+        ]
+    ManifestError:
+      type: object
+      additionalProperties: false
+      required: [field, code, message]
+      properties:
+        field: { type: string }
+        code: { type: string }
+        message: { type: string }
+    App:
+      type: object
+      additionalProperties: false
+      required: [folder, state, offerLastGood]
+      properties:
+        folder: { type: string }
+        id: { type: string }
+        name: { type: string }
+        state: { $ref: '#/components/schemas/AppState' }
+        address: { type: string }
+        branch: { type: string }
+        origin: { type: string }
+        port: { type: integer }
+        direct: { type: boolean }
+        health: { type: string }
+        command:
+          type: array
+          items: { type: string }
+        fingerprint: { type: string }
+        approvalChanged: { type: boolean }
+        manifestError: { $ref: '#/components/schemas/ManifestError' }
+        update: { $ref: '#/components/schemas/UpdateOutcome' }
+        message: { type: string }
+        exitCode: { type: integer }
+        lastLines:
+          type: array
+          items: { type: string }
+        offerLastGood: { type: boolean }
+        commit: { type: string }
+    AppList:
+      type: object
+      additionalProperties: false
+      required: [version, appsDir, apps]
+      properties:
+        version: { type: integer, format: int64 }
+        appsDir: { type: string }
+        apps:
+          type: array
+          items: { $ref: '#/components/schemas/App' }
+    ApproveRequest:
+      type: object
+      additionalProperties: false
+      required: [fingerprint]
+      properties:
+        fingerprint: { type: string, pattern: '^[0-9a-f]{64}$' }
+    LogLines:
+      type: object
+      additionalProperties: false
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          items: { type: string }
+    Run:
+      type: object
+      additionalProperties: false
+      required: [id, startedAt, port, commit, update]
+      properties:
+        id: { type: integer, format: int64 }
+        startedAt: { type: string, format: date-time }
+        readyAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+        exitCode: { type: integer }
+        port: { type: integer }
+        commit: { type: string }
+        update: { $ref: '#/components/schemas/UpdateOutcome' }
+    Orphan:
+      type: object
+      additionalProperties: false
+      required: [runId, folder, pid, startedAt]
+      properties:
+        runId: { type: integer, format: int64 }
+        folder: { type: string }
+        pid: { type: integer }
+        startedAt: { type: string, format: date-time }
+    Tool:
+      type: object
+      additionalProperties: false
+      required: [name, installUrl]
+      properties:
+        name: { type: string }
+        version: { type: string }
+        installUrl: { type: string }
+    Settings:
+      type: object
+      additionalProperties: false
+      required: [appsDir]
+      properties:
+        appsDir: { type: string, minLength: 1, maxLength: 1024 }
+    Setup:
+      type: object
+      additionalProperties: false
+      required: [configured, callbackUrl]
+      properties:
+        configured: { type: boolean }
+        clientId: { type: string }
+        callbackUrl: { type: string }
+    SetupGitHub:
+      type: object
+      additionalProperties: false
+      required: [clientId, clientSecret]
+      properties:
+        clientId: { type: string, minLength: 1, maxLength: 64 }
+        clientSecret: { type: string, minLength: 1, maxLength: 128 }
+    OAuthComplete:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        code: { type: string, maxLength: 128 }
+        state: { type: string, maxLength: 128 }
+        error: { type: string, maxLength: 128 }
+    Accounts:
+      type: object
+      additionalProperties: false
+      required: [github]
+      properties:
+        github:
+          type: object
+          additionalProperties: false
+          required: [connected]
+          properties:
+            connected: { type: boolean }
+            method: { type: string, enum: [app, pat] }
+            login: { type: string }
+            avatarUrl: { type: string }
+    PATRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { type: string, minLength: 20, maxLength: 255 }
+    Repo:
+      type: object
+      additionalProperties: false
+      required: [owner, name, private]
+      properties:
+        owner: { type: string }
+        name: { type: string }
+        private: { type: boolean }
+        description: { type: string }
+    RepoList:
+      type: object
+      additionalProperties: false
+      required: [repos]
+      properties:
+        repos:
+          type: array
+          items: { $ref: '#/components/schemas/Repo' }
+    CloneRequest:
+      type: object
+      additionalProperties: false
+      required: [owner, repo]
+      properties:
+        owner: { type: string, pattern: '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$' }
+        repo: { type: string, pattern: '^[A-Za-z0-9._-]{1,100}$' }

@@ -1,0 +1,5 @@
+pnpm-lock.yaml
+web/src/api/schema.d.ts
+server/
+docs/
+*.md
