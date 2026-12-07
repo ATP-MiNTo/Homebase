@@ -20,6 +20,8 @@ Playwright flows). RightRoom-3D is not yet on the protocol.
   `src/theme` tokens, `src/ui` presentational components, `src/screens`, `src/api`.
 - `e2e/` - Playwright specs for boundary flows only. `global-setup.ts` builds the `-tags e2e`
   binary and the test app; `support/homebase.ts` starts one HomeBase with `--fake` per test.
+- `Connector/` - default apps folder (the start scripts pass `--apps-dir`); contents gitignored,
+  only `.gitkeep` tracked.
 - `scripts/` - `start.sh`, `start.command`, `start.cmd`, `start.mjs` and check scripts.
 - `docs/` - PRD, tech spec, app protocol, architecture and one doc per feature in `docs/features/`.
 
@@ -35,7 +37,7 @@ Playwright flows). RightRoom-3D is not yet on the protocol.
 ## Commands
 
 ```sh
-scripts/start.sh [--data-dir DIR] [--no-browser]   # build if needed, run, open the browser
+scripts/start.sh [--data-dir DIR] [--apps-dir DIR] [--no-browser]   # build if needed, run, open the browser
 pnpm install                    # once, from the repo root (workspace: web, e2e)
 pnpm gen                        # regenerate Go and TS code from api/openapi.yaml
 go test -race ./...             # from server/ (needs cgo for -race; CI runs it on three systems)

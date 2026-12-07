@@ -10,7 +10,8 @@ without a refresh and without polling.
 
 ## Data model
 
-- Setting `apps_dir` (see [settings.md](settings.md)), default `~/HomeBase/apps`.
+- Setting `apps_dir` (see [settings.md](settings.md)), default `<repo>/Connector` from the start
+  scripts, `~/HomeBase/apps` without `--apps-dir`.
 - `apps` table: one row per folder seen (`folder`, `id`, `first_seen_at`), written by
   `store.RecordSeen` only for new folders and changed ids.
 - API: `GET /api/apps` returns `AppList {version, appsDir, apps}` with `ETag: "v<version>"`; a

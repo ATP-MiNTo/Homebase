@@ -134,7 +134,8 @@ page posts it to `POST /api/session` and receives the session cookie (11.3).
 
 ### 5.1 Discovery
 
-- Apps folder: `settings.apps_dir`, default `~/HomeBase/apps`, created on first start.
+- Apps folder: `settings.apps_dir`. Until one is saved the default is `--apps-dir`, which the start
+  scripts set to `<repo>/Connector`; without the flag it is `~/HomeBase/apps`. Created on first start.
 - `registry` watches the apps folder (create, remove, rename) and each app root (for
   `homebase.json` changes only). Folders starting with `.` are ignored; clones in progress live in
   `.homebase-tmp/`.

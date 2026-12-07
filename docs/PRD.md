@@ -43,8 +43,9 @@ script or a double-click and stays running while apps are in use.
 
 ### 5.1 Apps folder and discovery
 
-- One apps folder, `~/HomeBase/apps` by default, changeable in settings. Each child folder is one
-  app.
+- One apps folder, the `Connector` folder in the HomeBase repository by default (the start scripts
+  pass it; the bare binary falls back to `~/HomeBase/apps`), changeable in settings. Its contents
+  are gitignored. Each child folder is one app.
 - HomeBase watches only the top level of the folder and waits 1 second after the last change
   before reading it, so a clone in progress is read once, when it ends.
 - A child folder is an app candidate when it has `.git` and `homebase.json`. Folders without

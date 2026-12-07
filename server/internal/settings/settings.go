@@ -55,12 +55,17 @@ func DefaultAppsDir() (string, error) {
 	return filepath.Join(home, "HomeBase", "apps"), nil
 }
 
-// Load reads the settings once. A missing apps folder setting gives the default.
-func Load(ctx context.Context, st Store) (*Service, error) {
+// Load reads the settings once. A missing apps folder setting gives def, or DefaultAppsDir when
+// def is empty. The start scripts pass the repository's Connector folder as def.
+func Load(ctx context.Context, st Store, def string) (*Service, error) {
 	var dir string
 	err := st.GetSetting(ctx, store.SettingAppsDir, &dir)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && dir == "") {
-		dir, err = DefaultAppsDir()
+		if def != "" {
+			dir, err = CleanAppsDir(def)
+		} else {
+			dir, err = DefaultAppsDir()
+		}
 	}
 	if err != nil {
 		return nil, err

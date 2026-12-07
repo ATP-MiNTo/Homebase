@@ -14,6 +14,9 @@ func TestParseFlags(t *testing.T) {
 	if o, _ := parseFlags(nil, io.Discard); o.dataDir != defaultDataDir || o.noBrowser {
 		t.Fatal(o)
 	}
+	if o, _ := parseFlags([]string{"--apps-dir", "/tmp/apps"}, io.Discard); o.appsDir != "/tmp/apps" {
+		t.Fatalf("apps dir %q", o.appsDir)
+	}
 	if _, err := parseFlags([]string{"extra"}, io.Discard); err == nil {
 		t.Fatal("extra argument accepted")
 	}

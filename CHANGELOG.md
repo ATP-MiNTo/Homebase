@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0] - 2026-12-07
+
+- The default apps folder is now `Connector/` in the HomeBase repository. Only its `.gitkeep` is
+  tracked and everything put in it is ignored by git. The start scripts pass it with the new
+  `--apps-dir` flag; a folder saved in Settings still wins, and the bare binary keeps
+  `~/HomeBase/apps`.
+
 ## [0.6.2] - 2026-12-07
 
 - The GitHub token now reaches git: askpass mode starts from the environment, and answers only

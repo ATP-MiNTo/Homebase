@@ -10,3 +10,5 @@ e2e/playwright-report/
 *.log
 .DS_Store
 e2e/.bin/
+Connector/*
+!Connector/.gitkeep

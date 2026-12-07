@@ -126,7 +126,7 @@ func run(ctx context.Context, o options, e env) error {
 	defer func() { _ = launcher.Close() }()
 
 	hub := events.NewHub(events.Options{Replay: []string{events.Apps}})
-	conf, err := settings.Load(ctx, db)
+	conf, err := settings.Load(ctx, db, o.appsDir)
 	if err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
