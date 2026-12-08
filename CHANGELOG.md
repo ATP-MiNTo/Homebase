@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.0] - 2026-12-08
+
+- Apps can now notify each other. An app that wants messages adds a `notifications` block to its
+  `homebase.json` (the message types it takes, a webhook path and which apps may send to it). Every
+  app HomeBase starts can send; HomeBase delivers while the receiver runs and keeps the message
+  for the receiver's inbox when it does not. Details are in `docs/notifications-protocol.md`.
+- Each run of an app gets its own secret for this, in `HOMEBASE_HUB_TOKEN` (with
+  `HOMEBASE_HUB_URL`). It lives in memory only and ends with the run. The GitHub token still never
+  reaches an app.
+- The approval dialog shows which apps may notify an app, which types it takes and its webhook. A
+  change to that list needs approval again; apps without the block keep their approval.
+- A new Notifications button on the page lists the messages between apps and whether each was
+  delivered, waiting for retry or still queued. It shows titles only.
+- Messages stay on this computer: apps reach HomeBase only on `127.0.0.1:4300`, and a web page
+  cannot call it.
+
 ## [0.7.0] - 2026-12-07
 
 - The default apps folder is now `Connector/` in the HomeBase repository. Only its `.gitkeep` is

@@ -3,8 +3,12 @@
 package main
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +25,8 @@ func main() {
 	sleep := flag.Bool("sleep", false, "sleep forever")
 	delay := flag.Duration("delay", 0, "wait before listening, to simulate a build")
 	failIf := flag.String("fail-if-file", "", "exit with code 4 when this file exists in the working directory")
+	hubRecord := flag.String("hub-record", "", "append the body of each signed POST to --hub-webhook to this file")
+	hubWebhook := flag.String("hub-webhook", "/homebase/notify", "path that takes hub messages when --hub-record is set")
 	flag.Parse()
 
 	fmt.Println("testapp starting")
@@ -29,6 +35,10 @@ func main() {
 		fmt.Println("LEAK: token in environment")
 	}
 	fmt.Println("HOMEBASE_URL=" + os.Getenv("HOMEBASE_URL"))
+	fmt.Println("HOMEBASE_HUB_URL=" + os.Getenv("HOMEBASE_HUB_URL"))
+	if os.Getenv("HOMEBASE_HUB_TOKEN") != "" {
+		fmt.Println("hub token set")
+	}
 	if *sleep {
 		time.Sleep(time.Hour)
 		return
@@ -67,6 +77,37 @@ func main() {
 	mux.HandleFunc("/redirect", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://"+r.Host+"/", http.StatusFound)
 	})
+	if *hubRecord != "" {
+		mux.HandleFunc("POST "+*hubWebhook, hubHandler(*hubRecord, os.Getenv("HOMEBASE_HUB_TOKEN")))
+	}
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	_ = srv.Serve(ln)
+}
+
+// hubHandler takes a message from the hub: it checks the signature with the app's own token,
+// appends the body as one line to file and answers 204. A wrong signature is 401.
+func hubHandler(file, token string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, "read", http.StatusBadRequest)
+			return
+		}
+		mac := hmac.New(sha256.New, []byte(token))
+		mac.Write([]byte(r.Header.Get("X-HomeBase-Timestamp") + "."))
+		mac.Write(body)
+		want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+		if token == "" || !hmac.Equal([]byte(want), []byte(r.Header.Get("X-HomeBase-Signature"))) {
+			http.Error(w, "bad signature", http.StatusUnauthorized)
+			return
+		}
+		f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // test helper writes where the test says
+		if err != nil {
+			http.Error(w, "record", http.StatusInternalServerError)
+			return
+		}
+		_, _ = f.Write(append(body, '\n'))
+		_ = f.Close()
+		w.WriteHeader(http.StatusNoContent)
+	}
 }

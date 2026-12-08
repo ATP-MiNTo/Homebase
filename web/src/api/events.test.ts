@@ -39,6 +39,7 @@ describe('EventStream', () => {
       appStatus: noop,
       log: noop,
       clone: noop,
+      notification: noop,
       reconnected,
     });
     s.start();

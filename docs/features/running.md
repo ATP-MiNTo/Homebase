@@ -1,6 +1,6 @@
 # Running apps
 
-Status: Built. PRD: [5.6](../PRD.md#56-running). Spec: [8](../TECH_SPEC.md#8-running-apps). Related: [updating.md](updating.md), [proxy.md](proxy.md), [quit.md](quit.md), [approval.md](approval.md).
+Status: Built. PRD: [5.6](../PRD.md#56-running). Spec: [8](../TECH_SPEC.md#8-running-apps). Related: [updating.md](updating.md), [proxy.md](proxy.md), [quit.md](quit.md), [approval.md](approval.md), [notifications.md](notifications.md).
 
 ## Purpose
 
@@ -53,7 +53,8 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
    `updating` and returns 202.
 3. `prepare` runs the update ([updating.md](updating.md)); `launch` checks approval again, runs `Tools.Check`, reads the head commit, then `spawn` picks
    the port (a free one, or the manifest port, failing with the holder named when it is taken),
-   starts the command with `--port N --no-browser`, `HOMEBASE=1` and `HOMEBASE_URL`, and stores
+   starts the command with `--port N --no-browser`, `HOMEBASE=1`, `HOMEBASE_URL`, and the run's own
+   `HOMEBASE_HUB_URL` and `HOMEBASE_HUB_TOKEN` ([notifications.md](notifications.md)), and stores
    the run.
 4. `health` sends `GET http://127.0.0.1:<port><health>` every second (2 s timeout) until a status
    below 500, then stops checking: state `running`, run marked ready, `last_good_commit` stored.
@@ -76,7 +77,10 @@ None. Tool versions run local commands once per HomeBase run.
 - Nothing runs unless the stored approval matches the current fingerprint, checked at the click
   and again right before the process starts.
 - The app's environment never carries `HOMEBASE_*` variables from outside, so a git token can never
-  reach it.
+  reach it. The only HomeBase secret an app gets is its own hub token, which `spawn` issues and
+  `finish` revokes (also before a retry on a new port) and which lives in memory only.
+- The supervisor tells its `Observer` (the notification hub) when a run becomes ready and when it
+  ends, after releasing its lock; the observer only queues work.
 - Health checks run at most once per second per starting app and stop once it is up.
 - Log lines are scrubbed of token shapes before they are kept, written or sent; they are sent only
   to tabs that opened that app's log. A tab's first log frame is a snapshot that also takes the
@@ -96,6 +100,7 @@ None. Tool versions run local commands once per HomeBase run.
 - [server/internal/proc/proc_test.go](../../server/internal/proc/proc_test.go)
 - [server/internal/tools/tools_test.go](../../server/internal/tools/tools_test.go)
 - [server/internal/supervisor/lifecycle_test.go](../../server/internal/supervisor/lifecycle_test.go)
+- [server/internal/supervisor/hub_test.go](../../server/internal/supervisor/hub_test.go)
 - [server/internal/supervisor/logs_test.go](../../server/internal/supervisor/logs_test.go)
 - [server/internal/api/apps_test.go](../../server/internal/api/apps_test.go)
 - [web/src/screens/Run.test.tsx](../../web/src/screens/Run.test.tsx)

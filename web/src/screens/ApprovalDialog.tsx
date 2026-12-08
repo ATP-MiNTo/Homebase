@@ -43,7 +43,10 @@ export function ApprovalDialog({ app, onClose }: ApprovalDialogProps) {
       <Stack>
         <p>
           HomeBase runs this command in the app folder when you press Start. Approve it only if you
-          trust this app.
+          trust this app.{' '}
+          {app.notifications
+            ? 'This app also asks to receive messages from the apps listed below.'
+            : null}
         </p>
         <Meta label="Folder">{app.folder}</Meta>
         <Meta label="Origin">{app.origin ? <Code>{app.origin}</Code> : 'No remote'}</Meta>
@@ -56,6 +59,19 @@ export function ApprovalDialog({ app, onClose }: ApprovalDialogProps) {
           </Stack>
         </Meta>
         <Meta label="Address">{app.direct ? `Own port ${app.port ?? ''}` : app.address}</Meta>
+        {app.notifications ? (
+          <>
+            <Meta label="Can be notified by">
+              {app.notifications.from.includes('*')
+                ? 'Any app on this computer'
+                : app.notifications.from.join(', ')}
+            </Meta>
+            <Meta label="Message types">{app.notifications.accepts.join(', ')}</Meta>
+            <Meta label="Webhook path">
+              <Code>{app.notifications.webhook}</Code>
+            </Meta>
+          </>
+        ) : null}
         {app.approvalChanged ? (
           <Notice tone="info">This replaces your earlier approval, because the app changed.</Notice>
         ) : null}

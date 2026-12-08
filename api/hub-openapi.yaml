@@ -1,0 +1,215 @@
+openapi: 3.0.3
+info:
+  title: HomeBase notification hub API
+  version: 1.0.0
+  description: >
+    Machine-to-machine API for apps that HomeBase started, at http://127.0.0.1:4300/hub/v1. Every
+    request needs `Authorization: Bearer $HOMEBASE_HUB_TOKEN`, the Host 127.0.0.1:4300 and no Origin
+    or Sec-Fetch-Site header, so a browser page cannot call it. Errors are application/problem+json
+    with a stable code. The guide for app authors is docs/notifications-protocol.md.
+security:
+  - bearer: []
+paths:
+  /hub/v1/receivers:
+    get:
+      operationId: listReceivers
+      summary: Apps that accept messages from the caller
+      parameters:
+        - name: type
+          in: query
+          description: Only apps that accept this message type
+          schema: { $ref: '#/components/schemas/MessageType' }
+      responses:
+        '200':
+          description: Receivers, never including the caller
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [receivers]
+                properties:
+                  receivers:
+                    type: array
+                    items: { $ref: '#/components/schemas/Receiver' }
+        default: { $ref: '#/components/responses/Problem' }
+  /hub/v1/messages:
+    post:
+      operationId: sendMessage
+      summary: Send a message to one app or to every app that accepts it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MessageRequest' }
+      responses:
+        '202':
+          description: Stored; delivery follows
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageAccepted' }
+        default: { $ref: '#/components/responses/Problem' }
+  /hub/v1/inbox:
+    get:
+      operationId: getInbox
+      summary: The caller's messages that were not delivered, oldest first
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: Queued messages
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [messages]
+                properties:
+                  messages:
+                    type: array
+                    items: { $ref: '#/components/schemas/Envelope' }
+        default: { $ref: '#/components/responses/Problem' }
+  /hub/v1/inbox/ack:
+    post:
+      operationId: ackInbox
+      summary: Mark messages as delivered
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AckRequest' }
+      responses:
+        '200':
+          description: The ids that were marked; unknown, foreign or already delivered ids are left out
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [acknowledged]
+                properties:
+                  acknowledged:
+                    type: array
+                    items: { type: string }
+        default: { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  responses:
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [code, title, status]
+      properties:
+        type: { type: string }
+        code: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        field: { type: string }
+    AppId:
+      type: string
+      pattern: '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$'
+    MessageType:
+      type: string
+      maxLength: 64
+      pattern: '^[a-z0-9]+(?:[.-][a-z0-9]+)*$'
+    Priority:
+      type: string
+      enum: [low, normal, high]
+    Receiver:
+      type: object
+      additionalProperties: false
+      required: [id, name, accepts, running]
+      properties:
+        id: { $ref: '#/components/schemas/AppId' }
+        name: { type: string }
+        accepts:
+          type: array
+          items: { type: string }
+        running: { type: boolean }
+    MessageRequest:
+      type: object
+      additionalProperties: false
+      required: [to, type, title]
+      properties:
+        to:
+          type: string
+          description: An app id, or * for every app that accepts the type from the caller
+          maxLength: 32
+          pattern: '^(?:\*|[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)$'
+        type: { $ref: '#/components/schemas/MessageType' }
+        priority: { $ref: '#/components/schemas/Priority' }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        body: { type: string, maxLength: 4000 }
+        data:
+          type: object
+          description: Any JSON object, at most 16 KiB
+          additionalProperties: true
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+    Delivery:
+      type: object
+      additionalProperties: false
+      required: [to, id, status]
+      properties:
+        to: { $ref: '#/components/schemas/AppId' }
+        id: { type: string }
+        status:
+          type: string
+          description: >
+            delivering: the receiver is running and HomeBase is calling its webhook; queued: kept
+            for the receiver's inbox; inbox_full: refused because the receiver has too many
+            undelivered messages
+          enum: [delivering, queued, inbox_full]
+    MessageAccepted:
+      type: object
+      additionalProperties: false
+      required: [id, createdAt, deliveries]
+      properties:
+        id:
+          type: string
+          description: The id of the first delivery; a direct message has one
+        createdAt: { type: string, format: date-time }
+        deliveries:
+          type: array
+          items: { $ref: '#/components/schemas/Delivery' }
+    Envelope:
+      type: object
+      additionalProperties: false
+      required: [version, id, from, to, type, priority, title, createdAt]
+      properties:
+        version: { type: integer }
+        id: { type: string }
+        from: { $ref: '#/components/schemas/AppId' }
+        to: { $ref: '#/components/schemas/AppId' }
+        type: { $ref: '#/components/schemas/MessageType' }
+        priority: { $ref: '#/components/schemas/Priority' }
+        title: { type: string }
+        body: { type: string }
+        data:
+          type: object
+          additionalProperties: true
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+        createdAt: { type: string, format: date-time }
+    AckRequest:
+      type: object
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { type: string, minLength: 1, maxLength: 64 }

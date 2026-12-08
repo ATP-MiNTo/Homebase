@@ -1,10 +1,11 @@
-import type { AppStatusEvent, AppsEvent, CloneEvent, LogEvent } from './types';
+import type { AppStatusEvent, AppsEvent, CloneEvent, LogEvent, NotificationEvent } from './types';
 
 export interface EventHandlers {
   apps: (e: AppsEvent) => void;
   appStatus: (e: AppStatusEvent) => void;
   log: (e: LogEvent) => void;
   clone: (e: CloneEvent) => void;
+  notification: (e: NotificationEvent) => void;
   reconnected: () => void;
 }
 
@@ -57,6 +58,7 @@ export class EventStream {
     source.addEventListener('app-status', parse(this.handlers.appStatus));
     source.addEventListener('log', parse(this.handlers.log));
     source.addEventListener('clone', parse(this.handlers.clone));
+    source.addEventListener('notification', parse(this.handlers.notification));
     source.onopen = () => {
       // Any open after the first, including a switch of log streams, may have missed events.
       if (this.opened) this.handlers.reconnected();

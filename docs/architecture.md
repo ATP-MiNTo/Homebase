@@ -25,6 +25,7 @@ flowchart LR
     STORE[(SQLite<br/>~/.homebase/data.db)]
     SEC[(OS keychain<br/>vault.enc)]
     GHC[GitHub client<br/>netguard]
+    HUB[Notification hub<br/>/hub/v1, hubrules]
   end
   PAGE -- same-origin fetch + cookie --> ROUTE --> MW --> API
   PAGE -- EventSource --> ROUTE
@@ -35,6 +36,11 @@ flowchart LR
   SUP --> SSE
   API --> STORE
   API --> GHC
+  APPS -- bearer token --> HUB
+  HUB -- signed webhook --> APPS
+  HUB --> STORE
+  HUB --> SSE
+  SUP -- token, running --> HUB
 ```
 
 ## Rules
@@ -45,7 +51,11 @@ flowchart LR
 - The proxy serves only `<id>.localhost:4300` names of approved apps, to ports HomeBase picked.
 - Nothing in an app folder runs before approval. Commands run without a shell.
 - Only `gitops` runs git, only `supervisor` and `proc` start or stop processes, only `store`
-  touches SQLite, only `auth` and `github` call out, through `netguard`.
+  touches SQLite, only `auth` and `github` call out, through `netguard`. The one other caller is
+  `hub`, and it calls only the loopback port of an app HomeBase started.
+- The hub is for apps, not the browser: `/hub/v1` answers on `127.0.0.1:4300` to a per-run bearer
+  token and refuses requests with `Origin` or `Sec-Fetch-Site`. The GitHub token never reaches an
+  app; an app's own hub token is the only HomeBase secret it gets.
 - Data changes reach the page over SSE. The page never polls.
 
 ## Feature index
@@ -63,3 +73,4 @@ flowchart LR
 | Updating and rollback | [features/updating.md](features/updating.md) | Built |
 | GitHub sign-in and Add from GitHub | [features/github.md](features/github.md) | Built |
 | Settings | [features/settings.md](features/settings.md) | Built |
+| Notifications between apps | [features/notifications.md](features/notifications.md) | Built |

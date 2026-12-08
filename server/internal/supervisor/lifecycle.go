@@ -16,6 +16,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/approval"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/hubrules"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/manifest"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proc"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proxyrules"
@@ -356,16 +357,22 @@ func pickPort(man *manifest.Manifest) (int, error) {
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
-// appEnv is HomeBase's environment without HOMEBASE_* variables, plus HOMEBASE and HOMEBASE_URL.
-func appEnv(base []string, url string) []string {
-	out := make([]string, 0, len(base)+2)
+// appEnv is HomeBase's environment without HOMEBASE_* variables, plus HOMEBASE and HOMEBASE_URL,
+// and the app's own hub address and token when it has one. The hub token is the only HomeBase
+// secret an app gets.
+func appEnv(base []string, url, hubToken string) []string {
+	out := make([]string, 0, len(base)+4)
 	for _, kv := range base {
 		if len(kv) >= 9 && strings.EqualFold(kv[:9], "HOMEBASE_") || strings.HasPrefix(strings.ToUpper(kv), "HOMEBASE=") {
 			continue
 		}
 		out = append(out, kv)
 	}
-	return append(out, "HOMEBASE=1", "HOMEBASE_URL="+url)
+	out = append(out, "HOMEBASE=1", "HOMEBASE_URL="+url)
+	if hubToken != "" {
+		out = append(out, "HOMEBASE_HUB_URL="+hubrules.HubURL, "HOMEBASE_HUB_TOKEN="+hubToken)
+	}
+	return out
 }
 
 // spawn starts the process and watches it. retry allows one new port when a proxied app loses
@@ -381,12 +388,17 @@ func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, com
 	sink := func() *lineSink { return &lineSink{emit: logs.add} }
 	stdout, stderr := sink(), sink()
 	args := append(append([]string{}, command[1:]...), "--port", strconv.Itoa(port), "--no-browser")
+	hubToken := ""
+	if m.cfg.Tokens != nil {
+		hubToken = m.cfg.Tokens.Issue(man.ID)
+	}
 	p, err := proc.Start(proc.Spec{
 		Path: command[0], Args: args, Dir: dir,
-		Env:    appEnv(os.Environ(), proxyrules.AppAddress(man.ID, man.Port)),
+		Env:    appEnv(os.Environ(), proxyrules.AppAddress(man.ID, man.Port), hubToken),
 		Stdout: stdout, Stderr: stderr,
 	})
 	if err != nil {
+		m.revokeToken(man.ID)
 		logs.add(logLine("could not start: " + err.Error()))
 		logs.close()
 		m.fail(a, "The start command could not run: "+err.Error())
@@ -438,6 +450,7 @@ func exitText(code int) string {
 // finish records the end of a run and sets the final state. A proxied app that ended before it
 // was ready because another program took its port is started once more on a new port.
 func (m *Manager) finish(a *app, r *run, code int, mayRetry bool, retry func()) {
+	m.revokeToken(r.man.ID)
 	end := m.cfg.Clock()
 	var codePtr *int
 	if code != proc.ExitUnknown {
@@ -458,6 +471,7 @@ func (m *Manager) finish(a *app, r *run, code int, mayRetry bool, retry func()) 
 	}
 	a.run = nil
 	a.exitCode = codePtr
+	observer := m.observer
 	switch {
 	case r.timedOut:
 		a.state = gen.Failed
@@ -480,6 +494,15 @@ func (m *Manager) finish(a *app, r *run, code int, mayRetry bool, retry func()) 
 	m.mu.Unlock()
 	r.cancel()
 	close(r.done)
+	if observer != nil {
+		observer.AppStopped(r.man.ID)
+	}
+}
+
+func (m *Manager) revokeToken(id string) {
+	if m.cfg.Tokens != nil {
+		m.cfg.Tokens.Revoke(id)
+	}
 }
 
 func portTaken(port int) bool {
@@ -546,8 +569,12 @@ func (m *Manager) ready(a *app, r *run) {
 	row := m.rows[folder]
 	row.LastGoodCommit = r.commit
 	m.rows[folder] = row
+	observer := m.observer
 	m.bump(events.AppStatus, a)
 	m.mu.Unlock()
+	if observer != nil {
+		observer.AppRunning(r.man.ID)
+	}
 	ctx := context.Background()
 	if r.id != 0 {
 		if err := m.cfg.Store.MarkReady(ctx, r.id, now); err != nil {

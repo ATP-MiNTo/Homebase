@@ -47,6 +47,7 @@ Node 22 is needed to build the page only, not at runtime.
 ```text
 api/openapi.yaml              API contract (source of truth)
 api/oapi-codegen.yaml         oapi-codegen settings
+api/hub-openapi.yaml          Notification hub API for apps (machine to machine), with hub-oapi-codegen.yaml
 go.work                       Workspace file, `use ./server`
 server/                       Go module github.com/ATP-MiNTo/HomeBase/server
   cmd/homebase/               main: flags, wiring, browser launch, `git-askpass` subcommand
@@ -60,6 +61,8 @@ server/                       Go module github.com/ATP-MiNTo/HomeBase/server
   internal/approval/          start command fingerprint and approval check (pure)
   internal/update/            update decision from git state (pure)
   internal/proxyrules/        Host, Origin and Location rewriting (pure)
+  internal/hubrules/          notification envelope, who may notify whom, retry schedule, signature (pure)
+  internal/hub/               notification hub: per-run tokens, /hub/v1 API, delivery to webhooks
   internal/registry/          apps folder watcher, discovery, in-memory app list
   internal/gitops/            git commands: fetch, status, fast-forward, checkout, clone
   internal/supervisor/        app lifecycle: tool check, port, start, health, logs, stop
@@ -84,10 +87,11 @@ VERSION, CHANGELOG.md, CLAUDE.md
 
 Boundaries:
 
-- `manifest`, `approval`, `update` and `proxyrules` are pure: no network, no file system, no
-  processes, no clock. They carry the 90% coverage gate.
+- `manifest`, `approval`, `update`, `proxyrules` and `hubrules` are pure: no network, no file
+  system, no processes, no clock. They carry the 90% coverage gate.
 - Only `gitops` runs git. Only `supervisor` and `proc` start or stop app processes. Only `store`
-  touches SQLite. Only `auth` and `github` make outbound HTTP calls, through `netguard`.
+  touches SQLite. Only `auth` and `github` make outbound HTTP calls, through `netguard`, and `hub`
+  calls the loopback port of apps HomeBase started (11.5).
 - `web/src/screens` never call `fetch` and never hold business rules. `web/src/ui` never imports
   from `api/`.
 
@@ -160,6 +164,7 @@ page posts it to `POST /api/session` and receives the session cookie (11.3).
 | `health` | Starts with `/`, no `//`, max 256 characters. Default `/` |
 | `requires` | Keys from `git`, `go`, `node`, `pnpm`; values `>=X`, `>=X.Y` or `>=X.Y.Z` |
 | `port` | Integer 1024 to 65535, not 4300 |
+| `notifications` | Optional object, additive to protocol 1: `accepts` 1 to 32 unique types (`^[a-z0-9]+(?:[.-][a-z0-9]+)*$`, at most 64 characters), `webhook` a path under the `health` rules, `from` 1 to 64 app ids or exactly `["*"]`. All three required inside it. Code `manifest_bad_notifications` with the exact key, such as `notifications.from[1]` |
 
 Errors carry the field path and a code (`manifest_unknown_field`, `manifest_bad_id`, ...).
 
@@ -171,8 +176,9 @@ accept Start.
 
 ## 6. Approval
 
-- Fingerprint: SHA-256 over the canonical JSON of `{id, origin URL, start command for this OS,
-  port}`. Computed by `internal/approval`.
+- Fingerprint: SHA-256 over the canonical JSON of `{id, folder, origin URL, start command for this
+  OS, port}` and, when the manifest has one, its `notifications` block. Computed by
+  `internal/approval`; without the block the value is the same as before it existed.
 - `apps.approved_fingerprint` stores the fingerprint the owner approved. Start is refused with
   `approval_required` when the current fingerprint differs.
 - After an update (7.3) the manifest is read again; a changed fingerprint moves the app to
@@ -271,8 +277,10 @@ naming the tool, the needed and the found version, and an install link.
 - Command: the manifest's start for the OS, plus `--port <port> --no-browser`. Working directory:
   the app root. No shell.
 - Environment: HomeBase's own environment, minus `HOMEBASE_GIT_TOKEN` and any variable starting
-  with `HOMEBASE_` from outside, plus `HOMEBASE=1` and
-  `HOMEBASE_URL=http://<id>.localhost:4300` (or `http://127.0.0.1:<port>` for a direct port).
+  with `HOMEBASE_` from outside, plus `HOMEBASE=1`,
+  `HOMEBASE_URL=http://<id>.localhost:4300` (or `http://127.0.0.1:<port>` for a direct port),
+  and the run's own `HOMEBASE_HUB_URL=http://127.0.0.1:4300/hub/v1` and `HOMEBASE_HUB_TOKEN`
+  (11.5). The GitHub token never reaches an app; the hub token is the only HomeBase secret it gets.
 - Unix: `Setpgid: true`, so the app and its children share one process group. Linux also sets
   `Pdeathsig: SIGTERM` on the direct child.
 - Windows: the child starts with `CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP`, is assigned to a Job
@@ -391,7 +399,9 @@ approval.
 | DNS rebinding | `evil.example` resolves to 127.0.0.1 | Host allowlist (9.1) |
 | Untrusted repository code | A cloned repo's start command | Approval of the exact fingerprint (section 6); no shell |
 | Changed start command after update | A pull changes `homebase.json` | Fingerprint changes, approval needed again |
-| Token theft | Logs, git config, app environment | Vault only; askpass per command; `credential.helper=` empty; env stripped for apps; redacting logs |
+| Token theft | Logs, git config, app environment | Vault only; askpass per command; `credential.helper=` empty; env stripped for apps (an app gets only its own hub token); redacting logs |
+| A page calls the hub | A website posts to `127.0.0.1:4300/hub/v1/messages` | Bearer token a page does not have; any request with `Origin` or `Sec-Fetch-Site` is refused; Host must be `127.0.0.1:4300` |
+| An app impersonates or floods another | App A sends as app B, or fills B's queue | `from` comes from the token, never the body; receiver's approved allow-list; per-app rate limit; 500 queued per receiver |
 | Open proxy | `?target=` tricks | No target from the request: only approved ids map to ports HomeBase picked |
 | Path tricks in clone | `owner` or `repo` with `../` | Both validated against GitHub's name rules before use; target path checked to stay inside `apps_dir` |
 | Supply chain | Compromised dependency | Pinned versions, lockfiles, `govulncheck`, `pnpm audit` |
@@ -435,6 +445,16 @@ needed. A build check fails if `dist/index.html` contains an inline script.
 `netguard` allows `api.github.com` and `github.com` only, TLS 1.2+, 10 s connect, 30 s total. Git
 makes its own connections and is not routed through `netguard`.
 
+The notification hub (`internal/hub`) is the one other caller. It posts only to
+`http://127.0.0.1:<port><webhook>` of a running, approved app: the port is the one HomeBase gave
+the run and the path comes from the approved `homebase.json`, never from a request. No proxy, no
+redirects, 5 s per call. Each run of an app gets its own 32-byte token, in memory only; the hub
+signs what it sends to the app with it (`X-HomeBase-Signature`) and accepts it as the app's
+`Authorization: Bearer`. `/hub/v1` is on the loopback Host only, refuses `Origin` and
+`Sec-Fetch-Site`, and has its own chain (token, per-app rate limit 10/s burst 30, 64 KiB body,
+schema from `api/hub-openapi.yaml`). See [features/notifications.md](features/notifications.md) and
+[notifications-protocol.md](notifications-protocol.md).
+
 ## 12. Storage
 
 ### 12.1 Secrets
@@ -453,10 +473,12 @@ transaction, no per-row loops.
 | `settings` | `key` | `apps_dir` and other settings as typed JSON |
 | `apps` | `folder` | Folder name, `id`, `approved_fingerprint`, `approved_at`, `last_good_commit`, `rollback_commit`, `first_seen_at` |
 | `runs` | `id` | `app_folder`, `pid`, `pgid_or_job`, `proc_start_time`, `port`, `commit`, `update_outcome`, `started_at`, `ready_at`, `ended_at`, `exit_code` |
+| `notifications` | `id` | Messages between apps: `from_app`, `to_app`, `type`, `priority`, `envelope`, `status` (`queued`, `delivered`), `attempts`, `last_error`, `created_at`, `delivered_at`. Newest 1000 delivered and queued rows up to 7 days kept, at most 500 queued per receiver |
 | `sessions` | `id_hash` | As PRDashboards |
 | `oauth_states` | `state_hash` | As PRDashboards |
 
-Indexes: `apps(id)`, `runs(app_folder, started_at DESC)`, `runs(ended_at)` (orphan scan).
+Indexes: `apps(id)`, `runs(app_folder, started_at DESC)`, `runs(ended_at)` (orphan scan),
+`notifications(to_app, status, created_at)`, `notifications(status, created_at)`.
 `runs` keeps the last 50 rows per app, trimmed in the transaction that inserts a new run.
 
 ## 13. API
@@ -468,7 +490,7 @@ Source of truth: `api/openapi.yaml`. Errors are `application/problem+json` with 
 | `POST /api/session`, `GET /api/session` | Launch token for a session; session info and CSRF token |
 | `POST /api/sessions/revoke-all` | Sign out every browser |
 | `GET /api/apps` | App list with state, address, last run and update outcome, from memory (ETag) |
-| `GET /events` | SSE: `apps`, `app-status`, `log`, `clone`. `?logs=<id>,<id>` picks the log streams |
+| `GET /events` | SSE: `apps`, `app-status`, `log`, `clone`, `notification`. `?logs=<id>,<id>` picks the log streams |
 | `POST /api/apps/{id}/approve` | Approve; body carries the fingerprint shown, rejected if it changed |
 | `DELETE /api/apps/{id}/approval` | Forget approval |
 | `POST /api/apps/{id}/start` | Update (7.3) and start; `202`, progress over SSE |
@@ -487,7 +509,11 @@ Source of truth: `api/openapi.yaml`. Errors are `application/problem+json` with 
 | `PUT /api/github/pat` | Store a personal access token |
 | `GET /api/github/repos?q=&refresh=` | Repository list (10.2) |
 | `POST /api/clone` | Clone into the apps folder (7.6); `202`, progress over SSE |
+| `GET /api/notifications?limit=` | Delivery log of messages between apps, newest first (titles only) |
 | `POST /api/quit` | Stop all apps and exit; the page asks first (PRD 5.9) |
+
+The apps' own API is `api/hub-openapi.yaml` on `127.0.0.1:4300/hub/v1`: `GET /receivers`,
+`POST /messages`, `GET /inbox`, `POST /inbox/ack`, with bearer-token auth (11.5).
 
 Codes include `approval_required`, `manifest_invalid`, `duplicate_id`, `tool_missing`,
 `tool_too_old`, `port_busy`, `local_changes`, `folder_exists`, `not_running`, `busy`.
@@ -530,11 +556,12 @@ Codes include `approval_required`, `manifest_invalid`, `duplicate_id`, `tool_mis
 
 | Layer | Tool | Scope |
 |---|---|---|
-| Pure logic | Go table tests | `manifest`, `approval`, `update`, `proxyrules`. Coverage gate 90% lines |
+| Pure logic | Go table tests | `manifest`, `approval`, `update`, `proxyrules`, `hubrules`. Coverage gate 90% lines |
 | Git | Go tests against temporary repositories made with the real `git` | Fetch, every update outcome in 7.2, rollback and return, clone into temp and rename |
 | Processes | Go tests with a small test app built by the test | Start, health, logs, stop of a process tree, exit on its own, Windows job kill, orphan detection. Run on all three OS in CI |
 | Proxy | Go + `httptest` | Routing, every rewrite in 9.2, websockets, streaming, unknown and stopped ids |
 | HTTP layer | Go + `httptest` | Every check in 11.3, passing and failing |
+| Notification hub | Go + `httptest` and the test app | Tokens, guards, rate limit, receivers, delivery and signature, retries, inbox and ack, broadcast, allow-list, flush on running |
 | Store | Go with a temp SQLite file | Migrations from empty, run trimming |
 | UI | Vitest + Testing Library | App card states, approval dialog, quit dialog keys (Enter, Esc, backdrop), log view batching |
 | End to end | Playwright | Below |

@@ -30,6 +30,7 @@ Version 1. How a project joins HomeBase. Background: [PRD.md](PRD.md).
 | `health` | no | Path that answers below 500 when the app is ready. Default `/` |
 | `requires` | no | Tools and minimum versions. Known: `git`, `go`, `node`, `pnpm` |
 | `port` | no | Fixed port. The app is then not proxied and opens at `127.0.0.1:<port>`. Only for apps tied to a port, such as an OAuth callback |
+| `notifications` | no | Lets other apps notify this one: `accepts` (message types), `webhook` (path) and `from` (sender ids or `["*"]`). Additive; the protocol stays `1`. See [notifications-protocol.md](notifications-protocol.md) |
 
 ## 2. Start script rules
 
@@ -50,8 +51,13 @@ Version 1. How a project joins HomeBase. Background: [PRD.md](PRD.md).
 |---|---|
 | `HOMEBASE` | `1` |
 | `HOMEBASE_URL` | The address the app is opened at, for example `http://illusion.localhost:4300` |
+| `HOMEBASE_HUB_URL` | `http://127.0.0.1:4300/hub/v1`, where the app sends messages to other apps |
+| `HOMEBASE_HUB_TOKEN` | A secret for this run of the app. It identifies the app to the hub and signs the messages HomeBase sends to it; it ends with the run. Do not log or share it. See [notifications-protocol.md](notifications-protocol.md) |
+
+Any other `HOMEBASE_*` variable is removed from the environment, so HomeBase's GitHub token never
+reaches an app. The hub token is the only HomeBase secret an app gets.
 
 ## 4. Approval
 
 A new app runs only after the owner approves it in HomeBase. A change to the start command for the
-current OS needs approval again.
+current OS, the id, the origin, the port or the `notifications` block needs approval again.

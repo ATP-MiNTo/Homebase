@@ -1,6 +1,8 @@
 package manifest
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,7 +15,8 @@ const valid = `{
   "start": {"unix": ["sh", "scripts/start.sh"], "windows": ["cmd", "/c", "scripts\\start.cmd"]},
   "health": "/health",
   "requires": {"pnpm": ">=10", "node": ">=22.12"},
-  "port": 4317
+  "port": 4317,
+  "notifications": {"accepts": ["task.done", "alert"], "webhook": "/homebase/notify", "from": ["prdashboards"]}
 }`
 
 func TestParseValid(t *testing.T) {
@@ -30,6 +33,10 @@ func TestParseValid(t *testing.T) {
 	if got := m.Start.For("linux"); len(got) != 2 {
 		t.Fatalf("unix: %v", got)
 	}
+	want := &Notifications{Accepts: []string{"task.done", "alert"}, Webhook: "/homebase/notify", From: []string{"prdashboards"}}
+	if n := m.Notifications; n == nil || !slices.Equal(n.Accepts, want.Accepts) || n.Webhook != want.Webhook || !slices.Equal(n.From, want.From) {
+		t.Fatalf("notifications: %+v", n)
+	}
 	if len(m.Requires) != 2 || m.Requires[0].Tool != "node" || m.Requires[0].Version != (Version{22, 12, 0}) || m.Requires[1].Tool != "pnpm" {
 		t.Fatalf("requires: %+v", m.Requires)
 	}
@@ -40,8 +47,20 @@ func TestParseDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Health != "/" || m.Port != 0 || m.Requires != nil {
+	if m.Health != "/" || m.Port != 0 || m.Requires != nil || m.Notifications != nil {
 		t.Fatalf("%+v", m)
+	}
+}
+
+func TestParseNotificationsAny(t *testing.T) {
+	m, err := Parse([]byte(`{"protocol":1,"id":"a","name":"A","branch":"main","start":{"unix":["x"],"windows":["x"]},
+		"notifications":{"accepts":["alert"],"webhook":"/n","from":["*"]}}`))
+	if err != nil || m.Notifications == nil || m.Notifications.From[0] != "*" {
+		t.Fatalf("%+v %v", m.Notifications, err)
+	}
+	m, err = Parse([]byte(`{"protocol":1,"id":"a","name":"A","branch":"main","start":{"unix":["x"],"windows":["x"]},"notifications":null}`))
+	if err != nil || m.Notifications != nil {
+		t.Fatalf("null: %+v %v", m.Notifications, err)
 	}
 }
 
@@ -53,6 +72,21 @@ func TestParseErrors(t *testing.T) {
 		}
 		return s
 	}
+	// notif replaces one key of a valid notifications block.
+	notif := func(repl string) string {
+		parts := map[string]string{"accepts": `"accepts":["a"]`, "webhook": `"webhook":"/n"`, "from": `"from":["*"]`}
+		key, _, _ := strings.Cut(strings.TrimPrefix(repl, `"`), `"`)
+		parts[key] = repl
+		return base(`"start"`, `"notifications":{`+parts["accepts"]+`,`+parts["webhook"]+`,`+parts["from"]+`},"start"`)
+	}
+	manyTypes := func(n int) string {
+		var out []string
+		for i := range n {
+			out = append(out, fmt.Sprintf(`"t%d"`, i))
+		}
+		return strings.Join(out, ",")
+	}
+	manyIDs := manyTypes
 	cases := []struct {
 		name, in, field, code string
 	}{
@@ -98,6 +132,27 @@ func TestParseErrors(t *testing.T) {
 		{"port low", base(`"start"`, `"port":80,"start"`), "port", CodePort},
 		{"port homebase", base(`"start"`, `"port":4300,"start"`), "port", CodePort},
 		{"port float", base(`"start"`, `"port":4317.5,"start"`), "port", CodePort},
+		{"notifications type", base(`"start"`, `"notifications":[],"start"`), "notifications", CodeType},
+		{"notifications unknown", base(`"start"`, `"notifications":{"x":1},"start"`), "x", CodeUnknownField},
+		{"notifications no accepts", base(`"start"`, `"notifications":{"webhook":"/n","from":["*"]},"start"`), "notifications.accepts", CodeMissing},
+		{"notifications accepts empty", notif(`"accepts":[]`), "notifications.accepts", CodeNotifications},
+		{"notifications accepts 33", notif(`"accepts":[` + manyTypes(33) + `]`), "notifications.accepts", CodeNotifications},
+		{"notifications accepts upper", notif(`"accepts":["a","Task"]`), "notifications.accepts[1]", CodeNotifications},
+		{"notifications accepts dot end", notif(`"accepts":["a."]`), "notifications.accepts[0]", CodeNotifications},
+		{"notifications accepts long", notif(`"accepts":["` + strings.Repeat("a", 65) + `"]`), "notifications.accepts[0]", CodeNotifications},
+		{"notifications accepts twice", notif(`"accepts":["a","b","a"]`), "notifications.accepts[2]", CodeNotifications},
+		{"notifications no webhook", base(`"start"`, `"notifications":{"accepts":["a"],"from":["*"]},"start"`), "notifications.webhook", CodeMissing},
+		{"notifications webhook relative", notif(`"webhook":"n"`), "notifications.webhook", CodeNotifications},
+		{"notifications webhook double", notif(`"webhook":"//n"`), "notifications.webhook", CodeNotifications},
+		{"notifications webhook space", notif(`"webhook":"/a b"`), "notifications.webhook", CodeNotifications},
+		{"notifications webhook long", notif(`"webhook":"/` + strings.Repeat("a", 256) + `"`), "notifications.webhook", CodeNotifications},
+		{"notifications no from", base(`"start"`, `"notifications":{"accepts":["a"],"webhook":"/n"},"start"`), "notifications.from", CodeMissing},
+		{"notifications from empty", notif(`"from":[]`), "notifications.from", CodeNotifications},
+		{"notifications from 65", notif(`"from":[` + manyIDs(65) + `]`), "notifications.from", CodeNotifications},
+		{"notifications from bad id", notif(`"from":["ok","Bad"]`), "notifications.from[1]", CodeNotifications},
+		{"notifications from star mixed", notif(`"from":["a","*"]`), "notifications.from[1]", CodeNotifications},
+		{"notifications from star first", notif(`"from":["*","a"]`), "notifications.from[0]", CodeNotifications},
+		{"notifications from twice", notif(`"from":["a","a"]`), "notifications.from[1]", CodeNotifications},
 		{"port high", base(`"start"`, `"port":70000,"start"`), "port", CodePort},
 	}
 	for _, c := range cases {

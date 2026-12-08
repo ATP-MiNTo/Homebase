@@ -32,6 +32,8 @@ const (
 	Log = "log"
 	// Clone carries clone progress.
 	Clone = "clone"
+	// Notification says the delivery log changed: a message was stored or its status changed.
+	Notification = "notification"
 )
 
 // MaxTopics is how many log streams one connection may ask for.

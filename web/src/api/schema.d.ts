@@ -388,6 +388,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/quit": {
         parameters: {
             query?: never;
@@ -452,6 +468,27 @@ export interface components {
             lastLines?: string[];
             offerLastGood: boolean;
             commit?: string;
+            notifications?: components["schemas"]["AppNotifications"];
+        };
+        AppNotifications: {
+            accepts: string[];
+            webhook: string;
+            from: string[];
+        };
+        Notification: {
+            id: string;
+            from: string;
+            to: string;
+            type: string;
+            title: string;
+            /** @enum {string} */
+            status: "queued" | "delivered";
+            attempts: number;
+            lastError?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            deliveredAt?: string;
         };
         AppList: {
             /** Format: int64 */
@@ -1154,6 +1191,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Messages between apps, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        notifications: components["schemas"]["Notification"][];
+                    };
+                };
             };
             default: components["responses"]["Problem"];
         };

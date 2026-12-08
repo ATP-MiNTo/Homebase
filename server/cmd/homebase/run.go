@@ -22,6 +22,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/github"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/gitops"
+	notifyhub "github.com/ATP-MiNTo/HomeBase/server/internal/hub"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/logging"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/netguard"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proxy"
@@ -151,14 +152,26 @@ func run(ctx context.Context, o options, e env) error {
 	} else {
 		log.Warn("askpass unavailable: git uses its own credentials only", "err", err)
 	}
+	// Each run of an app gets its own token for the notification hub (TECH_SPEC 11.5).
+	hubTokens := notifyhub.NewTokens(e.rand)
 	apps, err := supervisor.New(ctx, supervisor.Config{
 		Store: db, Publisher: hub, Topics: hub, Log: log, Clock: e.clock,
-		Tools: tools.New(nil), Git: git, DataDir: dir,
+		Tools: tools.New(nil), Git: git, DataDir: dir, Tokens: hubTokens,
 	})
 	if err != nil {
 		return fmt.Errorf("load apps: %w", err)
 	}
 	hub.SetSnapshot(apps.LogSnapshot)
+	notifier := notifyhub.New(notifyhub.Config{Store: db, Apps: apps, Tokens: hubTokens, Publisher: hub,
+		Log: log, Clock: e.clock, Rand: e.rand})
+	apps.SetObserver(notifier)
+	// Deferred before stopApps, so it runs after every app stopped and before the database closes:
+	// no worker writes a status once the database is gone.
+	defer notifier.Close()
+	hubAPI, err := notifier.Handler()
+	if err != nil {
+		return fmt.Errorf("notification hub: %w", err)
+	}
 	// On quit, Ctrl+C or shutdown every app stops before HomeBase exits.
 	var stopOnce sync.Once
 	stopApps := func() {
@@ -185,19 +198,21 @@ func run(ctx context.Context, o options, e env) error {
 	defer addRepos.Wait()
 
 	handler, err := api.New(api.Config{
-		Version:  e.version,
-		Sessions: sessions,
-		Launcher: launcher,
-		Store:    db,
-		Apps:     apps,
-		Settings: conf,
-		GitHub:   gitHubService{signIn, addRepos},
-		Proxy:    proxy.New(apps, log),
-		Events:   hub,
-		Web:      webui.WebFS(),
-		Quit:     quit,
-		Log:      log,
-		Clock:    e.clock,
+		Version:       e.version,
+		Sessions:      sessions,
+		Launcher:      launcher,
+		Store:         db,
+		Apps:          apps,
+		Settings:      conf,
+		GitHub:        gitHubService{signIn, addRepos},
+		Notifications: db,
+		Hub:           hubAPI,
+		Proxy:         proxy.New(apps, log),
+		Events:        hub,
+		Web:           webui.WebFS(),
+		Quit:          quit,
+		Log:           log,
+		Clock:         e.clock,
 	})
 	if err != nil {
 		return err

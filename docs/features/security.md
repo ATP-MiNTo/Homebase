@@ -1,6 +1,6 @@
 # Security middleware and Host routing
 
-Status: Built. PRD: [6.2](../PRD.md#62-security). Spec: [9.1](../TECH_SPEC.md#91-routing), [11](../TECH_SPEC.md#11-security). Related: [app-shell.md](app-shell.md).
+Status: Built. PRD: [6.2](../PRD.md#62-security). Spec: [9.1](../TECH_SPEC.md#91-routing), [11](../TECH_SPEC.md#11-security). Related: [app-shell.md](app-shell.md), [notifications.md](notifications.md).
 
 ## Purpose
 
@@ -13,7 +13,8 @@ request before a handler runs.
 - Header `X-HB-CSRF` on every write.
 - Problem codes: `misdirected_host`, `cors_not_allowed`, `cross_site`, `bad_origin`,
   `rate_limited`, `unauthenticated`, `bad_csrf`, `unsupported_media_type`, `body_too_large`,
-  `invalid_body`, `invalid_request`, `not_found`, `internal_error`.
+  `invalid_body`, `invalid_request`, `not_found`, `internal_error`. The hub adds the codes listed in
+  [notifications.md](notifications.md).
 
 ## Code map
 
@@ -29,7 +30,11 @@ request before a handler runs.
 1. Host `homebase.localhost:4300`: access log, recover, security headers, no CORS, Sec-Fetch-Site
    and Origin, session, rate limit, require session, CSRF, schema validation, then the mux.
 2. Host `127.0.0.1:4300`: only `GET /auth/launch` (redirected to `homebase.localhost`),
-   `POST /api/session` and `GET /oauth/github/callback`; anything else gets `421`.
+   `POST /api/session`, `GET /oauth/github/callback` and `/hub/v1/*`; anything else gets `421`.
+   `/hub/v1/*` goes to the notification hub's own chain: Host `127.0.0.1:4300` again, no `Origin`
+   and no `Sec-Fetch-Site` (403), a bearer token (401), a per-app rate limit (429), then body and
+   schema validation against `api/hub-openapi.yaml`. It is not part of `mw.Protected`, so the
+   browser session and CSRF checks do not apply to it. See [notifications.md](notifications.md).
 3. Host `<id>.localhost:4300`: the app proxy, which carries no HomeBase checks.
 4. Any other Host gets `421`, which blocks DNS rebinding.
 
@@ -39,6 +44,8 @@ None.
 
 ## Rules and invariants
 
+- The hub's token is in memory only and ends with the app's run. A page cannot reach `/hub/v1`:
+  browsers add `Origin` or `Sec-Fetch-Site` to what a page sends, and the hub refuses both.
 - Origin on writes is exactly `http://homebase.localhost:4300`; `POST /api/session` also accepts
   `http://127.0.0.1:4300`.
 - Writes: 30 per minute per session; failed session creation: 10 per minute.

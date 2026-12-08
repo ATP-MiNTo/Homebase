@@ -6,15 +6,17 @@ A local web page that lists my web app projects and starts any of them in one cl
 
 ## Repo map
 
-Built in 0.6.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
+Built in 0.8.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
 approval, list, settings), M3 (start, stop, health, logs, proxy, quit, leftover apps), M4
 (update on start, rollback), M5 (GitHub sign-in, Add from GitHub, clone) and M6 (e2e fakes,
-Playwright flows). RightRoom-3D is not yet on the protocol.
+Playwright flows), and the notification hub that lets apps notify each other (0.8.0). RightRoom-3D is
+not yet on the protocol.
 
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.
+  `api/hub-openapi.yaml` is the apps' own contract for the notification hub (Go types only).
 - `server/` - Go module. `cmd/homebase` (main), `internal/{api,auth,secrets,netguard,logging,store,
-  events,manifest,approval,update,proxyrules,registry,supervisor,gitops,settings,proc,tools,proxy,
-  github}`.
+  events,manifest,approval,update,proxyrules,hubrules,hub,registry,supervisor,gitops,settings,proc,
+  tools,proxy,github}`.
   `internal/testutil/testapp` is the small app the process tests run.
 - `web/` - Vite + React + TypeScript page, TanStack Query, embedded into the binary.
   `src/theme` tokens, `src/ui` presentational components, `src/screens`, `src/api`.
@@ -23,7 +25,8 @@ Playwright flows). RightRoom-3D is not yet on the protocol.
 - `Connector/` - default apps folder (the start scripts pass `--apps-dir`); contents gitignored,
   only `.gitkeep` tracked.
 - `scripts/` - `start.sh`, `start.command`, `start.cmd`, `start.mjs` and check scripts.
-- `docs/` - PRD, tech spec, app protocol, architecture and one doc per feature in `docs/features/`.
+- `docs/` - PRD, tech spec, app protocol, notifications protocol, architecture and one doc per
+  feature in `docs/features/`.
 
 ## Feature docs
 
@@ -39,10 +42,10 @@ Playwright flows). RightRoom-3D is not yet on the protocol.
 ```sh
 scripts/start.sh [--data-dir DIR] [--apps-dir DIR] [--no-browser]   # build if needed, run, open the browser
 pnpm install                    # once, from the repo root (workspace: web, e2e)
-pnpm gen                        # regenerate Go and TS code from api/openapi.yaml
+pnpm gen                        # regenerate Go and TS code from api/openapi.yaml and api/hub-openapi.yaml
 go test -race ./...             # from server/ (needs cgo for -race; CI runs it on three systems)
 golangci-lint run               # lint, from server/
-node scripts/check-coverage.mjs # 90% gate for manifest, approval, update, proxyrules
+node scripts/check-coverage.mjs # 90% gate for manifest, approval, update, proxyrules, hubrules
 pnpm typecheck                  # also: lint, format:check, test:web, build
 pnpm docs-check                 # feature docs, links, index
 pnpm version-check              # VERSION and CHANGELOG; add `--base origin/main` to compare
@@ -57,7 +60,10 @@ pnpm e2e                        # Playwright against the -tags e2e binary (PW_CH
 - The proxy serves only `<id>.localhost:4300` names of approved, running apps.
 - Nothing in an app folder runs before approval. Commands run without a shell, fixed arguments.
 - Tokens only in the vault (keychain key) or the passphrase file. Never in logs, API responses,
-  git config, URLs or an app's environment.
+  git config, URLs or an app's environment. The one exception is an app's own per-run hub token
+  (`HOMEBASE_HUB_TOKEN`): memory only, never stored, logged or returned, revoked when the run ends.
+- `/hub/v1` is for apps only: Host `127.0.0.1:4300`, bearer token, no `Origin` or `Sec-Fetch-Site`,
+  its own rate limit and schema. It is not part of `mw.Protected`.
 - No `dangerouslySetInnerHTML`, no inline scripts or styles in the build.
 - Test fakes only behind the `e2e` build tag.
 
@@ -72,10 +78,10 @@ pnpm e2e                        # Playwright against the -tags e2e binary (PW_CH
 
 ## Package boundaries
 
-`manifest`, `approval`, `update` and `proxyrules` are pure: no network, no file system, no
-processes, no clock. Only `gitops` runs git. Only `supervisor` and `proc` start or stop app
+`manifest`, `approval`, `update`, `proxyrules` and `hubrules` are pure: no network, no file system,
+no processes, no clock. Only `gitops` runs git. Only `supervisor` and `proc` start or stop app
 processes. Only `store` touches SQLite. Only `auth` and `github` make outbound HTTP calls, through
-`netguard`. `web/src/screens` never call `fetch`; `web/src/ui` never imports from `api/`.
+`netguard`; `hub` also calls out, but only to the loopback port of an app HomeBase started. `web/src/screens` never call `fetch`; `web/src/ui` never imports from `api/`.
 
 ## Testing
 

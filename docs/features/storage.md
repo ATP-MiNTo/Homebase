@@ -1,6 +1,6 @@
 # Storage and secrets
 
-Status: Built. PRD: [6.2](../PRD.md#62-security). Spec: [12](../TECH_SPEC.md#12-storage). Related: [security.md](security.md), [app-shell.md](app-shell.md).
+Status: Built. PRD: [6.2](../PRD.md#62-security). Spec: [12](../TECH_SPEC.md#12-storage). Related: [security.md](security.md), [app-shell.md](app-shell.md), [notifications.md](notifications.md).
 
 ## Purpose
 
@@ -10,7 +10,9 @@ in the data dir (`~/.homebase` by default).
 ## Data model
 
 - `data.db`, tables `schema_migrations`, `settings`, `apps`, `runs`, `sessions`, `oauth_states`
-  as in the spec. Indexes `apps_id`, `runs_app_started`, `runs_ended`.
+  as in the spec, and `notifications` (migration `0002_hub.sql`, see
+  [notifications.md](notifications.md)). Indexes `apps_id`, `runs_app_started`, `runs_ended`,
+  `notifications_inbox`, `notifications_status`.
 - `vault.enc` sealed with keychain item `vault.key` of service `homebase`, or the passphrase file
   when there is no keychain. Items: `github.oauth.client`, `github.token`, `session.key`.
 
@@ -23,6 +25,10 @@ in the data dir (`~/.homebase` by default).
   `RecordSeen` (one transaction, one prepared statement), approval and last-good columns.
 - [server/internal/store/runs.go](../../server/internal/store/runs.go) - `InsertRun` trims to
   `KeepRuns` (50) in the same transaction, `EndRuns` in one statement, `LatestRuns` in one query.
+- [server/internal/store/notifications.go](../../server/internal/store/notifications.go) -
+  `InsertNotifications` stores a batch and trims in one transaction (delivered rows beyond the
+  newest 1000, queued rows older than 7 days, one grouped query for the 500-per-receiver cap),
+  `QueuedFor`, `MarkDelivered` (one statement), `RecordAttempt`, `ListNotifications`.
 - [server/internal/store/settings.go](../../server/internal/store/settings.go) - typed JSON
   settings.
 - [server/internal/store/sessions.go](../../server/internal/store/sessions.go) - session rows.
@@ -44,10 +50,12 @@ None.
 - Only package `store` touches SQLite.
 - The database is read once at start for apps and settings; requests are served from memory.
 - Multi-row changes run in one transaction; there are no per-row loops of statements.
-- Tokens live only in the vault; never in the database, logs or API responses.
+- Tokens live only in the vault; never in the database, logs or API responses. The per-run hub
+  tokens of apps are not stored at all: they live in the memory of package `hub`.
 
 ## Tests
 
 - [server/internal/store/store_test.go](../../server/internal/store/store_test.go)
+- [server/internal/store/notifications_test.go](../../server/internal/store/notifications_test.go)
 - [server/internal/secrets/secrets_test.go](../../server/internal/secrets/secrets_test.go) and
   [vault_test.go](../../server/internal/secrets/vault_test.go)

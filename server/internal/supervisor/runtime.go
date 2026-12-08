@@ -9,6 +9,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/approval"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/hubrules"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proc"
 )
 
@@ -158,6 +159,52 @@ func (m *Manager) Route(id string) Route {
 		r.Port = a.run.port
 	}
 	return r
+}
+
+// Receivers lists the approved apps that declared notifications, with the port of each one that is
+// running. It is built from memory, for the notification hub.
+func (m *Manager) Receivers() []hubrules.Peer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	counts := m.idCounts()
+	var out []hubrules.Peer
+	for _, a := range m.apps {
+		if p, ok := m.peer(a, counts); ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Receiver returns the receiver with app id, if there is one.
+func (m *Manager) Receiver(id string) (hubrules.Peer, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, err := m.find(id)
+	if err != nil {
+		return hubrules.Peer{}, false
+	}
+	return m.peer(a, m.idCounts())
+}
+
+// peer is the receiver view of an app. Like Route it answers with a port only for a ready,
+// approved app. An app whose id another folder claims, or that is not approved, receives nothing.
+// The caller holds mu.
+func (m *Manager) peer(a *app, counts map[string]int) (hubrules.Peer, bool) {
+	man := a.entry.Manifest
+	if a.run != nil {
+		man = a.run.man
+	}
+	if man == nil || man.Notifications == nil || counts[man.ID] > 1 ||
+		!approval.Approved(m.rows[a.entry.Folder].ApprovedFingerprint, m.fingerprint(a)) {
+		return hubrules.Peer{}, false
+	}
+	n := man.Notifications
+	p := hubrules.Peer{ID: man.ID, Name: man.Name, Accepts: n.Accepts, Webhook: n.Webhook, From: n.From}
+	if a.run != nil && a.run.ready && a.state == gen.Running {
+		p.Port = a.run.port
+	}
+	return p, true
 }
 
 // scanOrphans finds runs of an earlier HomeBase run that are still alive. Runs whose process is
