@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.2] - 2026-12-10
+
+- A README was added at the repository root. It covers requirements, starting HomeBase on Windows,
+  macOS and Linux, adding an app with `homebase.json`, updates, GitHub sign-in, notifications,
+  security and development.
+- The fetch failure test in `gitops` is formatted with gofmt and no longer shadows the built-in
+  `real`, so the lint step passes again on all three systems.
+
 ## [0.9.1] - 2026-12-10
 
 - The app card now shows the real reason an update was skipped after a failed fetch: "offline"

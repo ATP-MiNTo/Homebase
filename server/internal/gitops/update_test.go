@@ -133,16 +133,16 @@ func TestFetchFailures(t *testing.T) {
 		t.Fatalf("missing origin: %v %v", res, err)
 	}
 	cases := map[string]update.FetchResult{
-		"fatal: Authentication failed for 'https://github.com/o/r.git/'":                     update.FetchNoAccess,
-		"remote: Repository not found.":                                                      update.FetchNoAccess,
-		"fatal: could not read Username for 'https://github.com': terminal prompts disabled": update.FetchNoAccess,
-		"fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host":      update.FetchOffline,
+		"fatal: Authentication failed for 'https://github.com/o/r.git/'":                            update.FetchNoAccess,
+		"remote: Repository not found.":                                                             update.FetchNoAccess,
+		"fatal: could not read Username for 'https://github.com': terminal prompts disabled":        update.FetchNoAccess,
+		"fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host":             update.FetchOffline,
 		"fatal: unable to access 'https://x/': Failed to connect to x port 443: Connection refused": update.FetchOffline,
-		"ssh: connect to host x: Network is unreachable":                                       update.FetchOffline,
-		"fatal: transport 'ssh' not allowed":                                                   update.FetchBlocked,
-		"fatal: 'x' does not appear to be a git repository":                                    update.FetchFailed,
-		"fatal: unable to access 'https://x/': SSL certificate problem":                        update.FetchFailed,
-		"":                                                                                     update.FetchFailed,
+		"ssh: connect to host x: Network is unreachable":                                            update.FetchOffline,
+		"fatal: transport 'ssh' not allowed":                                                        update.FetchBlocked,
+		"fatal: 'x' does not appear to be a git repository":                                         update.FetchFailed,
+		"fatal: unable to access 'https://x/': SSL certificate problem":                             update.FetchFailed,
+		"": update.FetchFailed,
 	}
 	for stderr, want := range cases {
 		if got := classifyFetch(&Error{Stderr: stderr, Err: errors.New("exit 128")}); got != want {
@@ -164,13 +164,13 @@ func TestFetchBlocksSSHOriginWithUnlistedKeyWithoutRunningFetch(t *testing.T) {
 	run(t, dir, "remote", "set-url", "origin", "git@github.com:o/r.git")
 	run(t, dir, "config", "core.sshCommand", "true")
 	// A git wrapper that logs every call, so the test can see that no fetch started.
-	real, err := exec.LookPath("git")
+	gitPath, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("no git")
 	}
 	logFile := filepath.Join(t.TempDir(), "calls")
 	exe := filepath.Join(t.TempDir(), "git")
-	script := "#!/bin/sh\necho \"$@\" >> '" + logFile + "'\nexec '" + real + "' \"$@\"\n"
+	script := "#!/bin/sh\necho \"$@\" >> '" + logFile + "'\nexec '" + gitPath + "' \"$@\"\n"
 	if err := os.WriteFile(exe, []byte(script), 0o700); err != nil { //nolint:gosec // test script
 		t.Fatal(err)
 	}
