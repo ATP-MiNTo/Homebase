@@ -30,13 +30,15 @@ Version 1. How a project joins HomeBase. Background: [PRD.md](PRD.md).
 | `health` | no | Path that answers below 500 when the app is ready. Default `/` |
 | `requires` | no | Tools and minimum versions. Known: `git`, `go`, `node`, `pnpm` |
 | `port` | no | Fixed port. The app is then not proxied and opens at `127.0.0.1:<port>`. Only for apps tied to a port, such as an OAuth callback |
+| `open` | no | Path HomeBase calls to get a sign-in link when the owner opens the app, for apps with their own one-time sign-in. Same rules as `health`. Not part of the approval. See [section 5](#5-apps-with-their-own-sign-in) |
 | `notifications` | no | Lets other apps notify this one: `accepts` (message types), `webhook` (path) and `from` (sender ids or `["*"]`). Additive; the protocol stays `1`. See [notifications-protocol.md](notifications-protocol.md) |
 
 ## 2. Start script rules
 
 - Accept `--port N` and listen on `127.0.0.1:N`. With `port` set in `homebase.json`, HomeBase still
   passes it.
-- Accept `--no-browser`. HomeBase opens the page itself.
+- Accept `--no-browser`. HomeBase opens the page itself: at the app's address, or, for an app with
+  an `open` path, at the sign-in link the app answers to it ([section 5](#5-apps-with-their-own-sign-in)).
 - Keep your Host and Origin checks for `127.0.0.1:N`. The proxy sends `Host: 127.0.0.1:N`; the
   browser's address is in `X-Forwarded-Host` and `HOMEBASE_URL` if you need it for absolute URLs.
 - Serve a built version. Build only when the source changed.
@@ -60,4 +62,78 @@ reaches an app. The hub token is the only HomeBase secret an app gets.
 ## 4. Approval
 
 A new app runs only after the owner approves it in HomeBase. A change to the start command for the
-current OS, the id, the origin, the port or the `notifications` block needs approval again.
+current OS, the id, the origin, the port or the `notifications` block needs approval again. `health` and `open` are not part of
+the approval: they only name a path on the app's own port.
+
+## 5. Apps with their own sign-in
+
+An app that protects its page with a one-time sign-in link, which its start script normally opens,
+cannot do that under HomeBase (`--no-browser`). Add `"open": "/homebase/open"` to `homebase.json`.
+When the owner presses Open, or Start, HomeBase asks the running app for a link and sends the
+browser there.
+
+Request, from HomeBase to `http://127.0.0.1:<port><open>`:
+
+| | |
+|---|---|
+| Method and body | `POST` with the body `{}` |
+| `Content-Type` | `application/json` |
+| `X-HomeBase-Timestamp` | Unix seconds, now |
+| `X-HomeBase-Signature` | `sha256=` and the hex HMAC-SHA256 of `timestamp + "." + body`, keyed with your `HOMEBASE_HUB_TOKEN`: the scheme of [notifications-protocol.md](notifications-protocol.md#5-receive-messages) |
+
+HomeBase waits 5 seconds, does not follow redirects and does not use a proxy. Verify the signature
+over the raw body before you answer, and refuse a timestamp more than 5 minutes from now: any
+program on the computer can call your port.
+
+Answer `200` with `{"path": "/auth/launch#t=<one-time token>"}`. HomeBase reads at most 4 KiB. The
+path must start with exactly one `/` (not `//`), be at most 2048 bytes and have no control
+character, space or backslash; `?` and `#` are fine. HomeBase redirects the browser to your own
+address (`HOMEBASE_URL`, or `127.0.0.1:<port>` with a fixed `port`) plus the path. It never takes
+the address from your answer.
+
+When the call fails (not `200`, bad JSON, a bad path, no answer, the app not running) HomeBase
+opens the plain address and logs a warning with your app id and a short reason, never the answer.
+The page then shows whatever your app shows without a link.
+
+The path holds a secret. HomeBase does not log, store or publish it. Do the same: never print the
+sign-in link to stdout or stderr when `HOMEBASE=1`, because HomeBase shows app output in its log
+panel and keeps it in `last.log`. Make the token single use and short lived.
+
+Node:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+app.post('/homebase/open', express.raw({ type: '*/*', limit: '1kb' }), (req, res) => {
+  const ts = String(req.get('x-homebase-timestamp') ?? '');
+  const want = 'sha256=' + createHmac('sha256', process.env.HOMEBASE_HUB_TOKEN)
+    .update(`${ts}.`).update(req.body).digest('hex');
+  const got = String(req.get('x-homebase-signature') ?? '');
+  const fresh = Math.abs(Date.now() / 1000 - Number(ts)) < 300;
+  if (!fresh || got.length !== want.length || !timingSafeEqual(Buffer.from(got), Buffer.from(want))) {
+    return res.sendStatus(401);
+  }
+  res.json({ path: `/auth/launch#t=${newOneTimeToken()}` });
+});
+```
+
+Go:
+
+```go
+func open(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<10))
+	ts := r.Header.Get("X-HomeBase-Timestamp")
+	sec, perr := strconv.ParseInt(ts, 10, 64)
+	mac := hmac.New(sha256.New, []byte(os.Getenv("HOMEBASE_HUB_TOKEN")))
+	mac.Write([]byte(ts + "."))
+	mac.Write(body)
+	want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	if err != nil || perr != nil || time.Since(time.Unix(sec, 0)).Abs() > 5*time.Minute ||
+		!hmac.Equal([]byte(want), []byte(r.Header.Get("X-HomeBase-Signature"))) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"path": "/auth/launch#t=" + newOneTimeToken()})
+}
+```

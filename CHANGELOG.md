@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0] - 2026-12-10
+
+- Apps that sign you in with their own one-time link can now be opened from HomeBase. An app adds
+  an optional `"open": "/homebase/open"` to its `homebase.json`; when you press Open, or Start,
+  HomeBase asks the running app for a sign-in link and takes you there, instead of showing the
+  app's "open it with the start script" message. If the app does not answer, you get the plain
+  address as before.
+- The sign-in link is used once for the redirect. HomeBase never logs it, stores it or shows it on
+  the page. `open` is not part of the approval, like `health`. Details are in
+  `docs/app-protocol.md`.
+
 ## [0.8.0] - 2026-12-08
 
 - Apps can now notify each other. An app that wants messages adds a `notifications` block to its

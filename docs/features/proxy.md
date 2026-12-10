@@ -17,6 +17,8 @@ None. Routes come from the supervisor's memory (`Manager.Route`).
   pure header rewrites (`ToApp`, `Location`, `SetCookie`) and host names.
 - [server/internal/proxy/proxy.go](../../server/internal/proxy/proxy.go) - the handler,
   `httputil.ReverseProxy` with `Rewrite`, and HomeBase's own small pages.
+- `StartingPage` in the same file is also used by the open route of apps with their own sign-in
+  ([open-sign-in.md](open-sign-in.md)).
 - [server/internal/api/server.go](../../server/internal/api/server.go) - Host routing sends
   `<id>.localhost:4300` here.
 
@@ -34,6 +36,12 @@ None. Routes come from the supervisor's memory (`Manager.Route`).
 ## Outside calls
 
 None.
+
+Open: the page's Open link goes to `app.address`, which is `http://<id>.localhost:4300` or, for
+an app with a fixed port, `http://127.0.0.1:<port>`. An app with its own sign-in link
+(`opensWithSignIn`) is opened through `GET /api/apps/<id>/open` instead, which redirects to the app
+and its sign-in path ([open-sign-in.md](open-sign-in.md)). `Route` carries `Address` and `HasOpen`
+for it.
 
 ## Rules and invariants
 

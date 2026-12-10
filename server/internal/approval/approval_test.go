@@ -3,6 +3,7 @@ package approval
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"reflect"
 	"testing"
 )
 
@@ -59,5 +60,16 @@ func TestFingerprintWithoutNotificationsIsUnchanged(t *testing.T) {
 	sum := sha256.Sum256([]byte(old))
 	if got, want := Fingerprint(in), hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("fingerprint changed for an app without notifications: %s != %s", got, want)
+	}
+}
+
+// The health and open paths of homebase.json are not approved: Input has no field for them, so
+// changing them keeps the approval.
+func TestInputHasNoHealthOrOpen(t *testing.T) {
+	typ := reflect.TypeFor[Input]()
+	for _, name := range []string{"Health", "Open"} {
+		if _, ok := typ.FieldByName(name); ok {
+			t.Errorf("Input has a field %s", name)
+		}
 	}
 }

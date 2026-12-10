@@ -38,6 +38,8 @@ type Config struct {
 	Apps     Apps
 	Settings SettingsService
 	GitHub   GitHubService
+	// Open serves GET /api/apps/{id}/open, the Open link of apps with their own sign-in.
+	Open OpenService
 	// Notifications is the delivery log shown to the owner.
 	Notifications NotificationLog
 	// Hub serves /hub/v1/ on the loopback address, for the apps HomeBase started. It does its own
@@ -84,6 +86,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux := http.NewServeMux()
 	gen.HandlerFromMux(strict, mux)
 	mux.HandleFunc("GET /oauth/github/start", h.oauthStart)
+	// Off the OpenAPI spec like the sign-in routes above: a browser navigation that answers with a
+	// redirect or a small page, never JSON. The session, same-origin and rate checks still apply.
+	mux.HandleFunc("GET /api/apps/{id}/open", h.openApp)
 	if cfg.Events != nil {
 		mux.Handle("GET /events", cfg.Events)
 	}

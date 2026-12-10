@@ -1,6 +1,6 @@
 import type { App } from '../api/types';
 import { Button, ButtonLink, Card, Code, LogView, Meta, Row, StatusPill } from '../ui';
-import { canStart, isActive, problemOf, statusOf, updateText } from './appStatus';
+import { canStart, isActive, openAddress, problemOf, statusOf, updateText } from './appStatus';
 
 export interface AppActions {
   onReview: (app: App) => void;
@@ -48,8 +48,8 @@ export function AppCard({ app, actions, busy = false }: AppCardProps) {
                 Run last working version
               </Button>
             ) : null}
-            {app.state === 'running' && app.address ? (
-              <ButtonLink href={app.address} target="_blank" rel="noopener noreferrer">
+            {app.state === 'running' && openAddress(app) ? (
+              <ButtonLink href={openAddress(app)} target="_blank" rel="noopener noreferrer">
                 Open
               </ButtonLink>
             ) : null}

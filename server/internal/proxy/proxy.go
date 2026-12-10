@@ -114,10 +114,16 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.rp.ServeHTTP(w, r.WithContext(ctx))
 	case route.State == gen.Updating || route.State == gen.Building:
 		w.Header().Set("Retry-After", "1")
-		writePage(w, http.StatusServiceUnavailable, page{Title: "Starting " + route.Name, Text: "This page reloads when the app is ready.", Refresh: true})
+		StartingPage(w, http.StatusServiceUnavailable, route.Name)
 	default:
 		writePage(w, http.StatusServiceUnavailable, page{Title: route.Name + " is not running", Text: "Start it from HomeBase.", Home: true})
 	}
+}
+
+// StartingPage answers with the page that shows an app is starting and reloads itself every
+// second. The proxy uses it with 503; the page's open route (package api) with 200.
+func StartingPage(w http.ResponseWriter, status int, name string) {
+	writePage(w, status, page{Title: "Starting " + name, Text: "This page reloads when the app is ready.", Refresh: true})
 }
 
 type page struct {

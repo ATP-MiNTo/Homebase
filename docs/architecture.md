@@ -52,7 +52,8 @@ flowchart LR
 - Nothing in an app folder runs before approval. Commands run without a shell.
 - Only `gitops` runs git, only `supervisor` and `proc` start or stop processes, only `store`
   touches SQLite, only `auth` and `github` call out, through `netguard`. The one other caller is
-  `hub`, and it calls only the loopback port of an app HomeBase started.
+  `hub`, and it calls only the loopback port of an app HomeBase started (webhooks, and the `open`
+  path of apps with their own sign-in link).
 - The hub is for apps, not the browser: `/hub/v1` answers on `127.0.0.1:4300` to a per-run bearer
   token and refuses requests with `Origin` or `Sec-Fetch-Site`. The GitHub token never reaches an
   app; an app's own hub token is the only HomeBase secret it gets.
@@ -74,3 +75,4 @@ flowchart LR
 | GitHub sign-in and Add from GitHub | [features/github.md](features/github.md) | Built |
 | Settings | [features/settings.md](features/settings.md) | Built |
 | Notifications between apps | [features/notifications.md](features/notifications.md) | Built |
+| Open apps with their own sign-in | [features/open-sign-in.md](features/open-sign-in.md) | Built |

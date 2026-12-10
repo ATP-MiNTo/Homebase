@@ -35,12 +35,18 @@ request before a handler runs.
    and no `Sec-Fetch-Site` (403), a bearer token (401), a per-app rate limit (429), then body and
    schema validation against `api/hub-openapi.yaml`. It is not part of `mw.Protected`, so the
    browser session and CSRF checks do not apply to it. See [notifications.md](notifications.md).
+   One navigation route is off the OpenAPI spec and inside this chain: `GET /api/apps/{id}/open`
+   (redirect or "Starting" page for apps with their own sign-in link,
+   [open-sign-in.md](open-sign-in.md)). It needs the session, accepts only `Sec-Fetch-Site:
+   same-origin` (a link from another site, or a typed address, gets `403`), has no CSRF check
+   because it is a `GET`, and sends the sign-in path only in a no-store `Location` header.
 3. Host `<id>.localhost:4300`: the app proxy, which carries no HomeBase checks.
 4. Any other Host gets `421`, which blocks DNS rebinding.
 
 ## Outside calls
 
-None.
+None. (The hub's loopback calls to apps are in [notifications.md](notifications.md) and
+[open-sign-in.md](open-sign-in.md).)
 
 ## Rules and invariants
 

@@ -68,6 +68,17 @@ export function proxyAddress(id: string): string {
   return `http://${id}.localhost:4300`;
 }
 
+/** HomeBase's open route for an app with its own sign-in link: HomeBase asks the app for the link
+ * and redirects to it. It is on the page's own origin, so a click or the tab Start opened can use it. */
+export function openRoute(id: string): string {
+  return `/api/apps/${id}/open`;
+}
+
+/** Where Open goes for a running app. */
+export function openAddress(app: App): string | undefined {
+  return app.opensWithSignIn && app.id ? openRoute(app.id) : app.address;
+}
+
 const UPDATE: Record<string, string> = {
   up_to_date: 'Up to date',
   fast_forward: 'Updated',

@@ -91,7 +91,8 @@ Boundaries:
   system, no processes, no clock. They carry the 90% coverage gate.
 - Only `gitops` runs git. Only `supervisor` and `proc` start or stop app processes. Only `store`
   touches SQLite. Only `auth` and `github` make outbound HTTP calls, through `netguard`, and `hub`
-  calls the loopback port of apps HomeBase started (11.5).
+  calls the loopback port of apps HomeBase started (11.5): webhooks, and the `open` path of apps
+  with their own sign-in link ([open-sign-in.md](features/open-sign-in.md)).
 - `web/src/screens` never call `fetch` and never hold business rules. `web/src/ui` never imports
   from `api/`.
 
@@ -294,7 +295,9 @@ naming the tool, the needed and the found version, and an install link.
 
 `GET http://127.0.0.1:<port><health>` once per second, 2 s timeout each, until a status below 500.
 First-build limit 10 minutes. On success: state `running`, `last_good_commit` stored, SSE
-`app-status`, and the page opens the app's address in a new tab.
+`app-status`, and the page opens the app's address in a new tab. For an app with an `open` path
+in `homebase.json`, the tab goes to `GET /api/apps/<id>/open`, which asks the app for its sign-in
+link and redirects there ([open-sign-in.md](features/open-sign-in.md)).
 
 ### 8.5 Logs
 
@@ -446,7 +449,8 @@ needed. A build check fails if `dist/index.html` contains an inline script.
 makes its own connections and is not routed through `netguard`.
 
 The notification hub (`internal/hub`) is the one other caller. It posts only to
-`http://127.0.0.1:<port><webhook>` of a running, approved app: the port is the one HomeBase gave
+`http://127.0.0.1:<port><webhook>` of a running, approved app (and, when the owner opens an app
+that declares `open`, `POST http://127.0.0.1:<port><open>` with the same signature): the port is the one HomeBase gave
 the run and the path comes from the approved `homebase.json`, never from a request. No proxy, no
 redirects, 5 s per call. Each run of an app gets its own 32-byte token, in memory only; the hub
 signs what it sends to the app with it (`X-HomeBase-Signature`) and accepts it as the app's
@@ -504,6 +508,7 @@ Source of truth: `api/openapi.yaml`. Errors are `application/problem+json` with 
 | `GET /api/tools` | Detected tool versions (8.1) |
 | `GET/PUT /api/settings` | Settings; changing `apps_dir` triggers a rescan |
 | `GET /api/setup`, `PUT /api/setup/github` | GitHub App client credentials (write only) and callback URL |
+| `GET /api/apps/{id}/open` (not in the OpenAPI file: a redirect) | Open an app with its own sign-in link |
 | `GET /oauth/github/start`, `GET /oauth/github/callback`, `POST /api/oauth/complete` | Sign-in (10.1) |
 | `GET /api/accounts`, `DELETE /api/accounts/github` | Connection state, sign out |
 | `PUT /api/github/pat` | Store a personal access token |
