@@ -13,6 +13,7 @@ import type {
   App,
   AppList,
   CloneEvent,
+  Notification,
   Orphan,
   Repo,
   Run,
@@ -30,6 +31,7 @@ export const keys = {
   settings: ['settings'] as const,
   setup: ['setup'] as const,
   accounts: ['accounts'] as const,
+  notifications: ['notifications'] as const,
   repos: (q: string) => ['repos', q] as const,
 };
 
@@ -135,6 +137,10 @@ export function useLiveEvents(openLogs: string[], enabled = true) {
         });
       },
       clone: onClone,
+      // Only an open Notifications drawer refetches; a closed one is refetched when it opens.
+      notification: () => {
+        void qc.invalidateQueries({ queryKey: keys.notifications, refetchType: 'active' });
+      },
       reconnected: () => {
         void qc.invalidateQueries({ queryKey: keys.apps });
       },
@@ -201,6 +207,16 @@ export function useAccounts() {
   return useQuery({
     queryKey: keys.accounts,
     queryFn: () => request<Accounts>('GET', '/api/accounts'),
+  });
+}
+
+/** The delivery log of the messages between apps, newest first. Changes arrive over SSE. */
+export function useNotifications() {
+  return useQuery({
+    queryKey: keys.notifications,
+    queryFn: async () =>
+      (await request<{ notifications: Notification[] }>('GET', '/api/notifications?limit=100'))
+        .notifications,
   });
 }
 

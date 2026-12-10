@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const THRESHOLD = 90;
-const PURE = ['manifest', 'approval', 'update', 'proxyrules'];
+const PURE = ['manifest', 'approval', 'update', 'proxyrules', 'hubrules'];
 const server = resolve(import.meta.dirname, '..', 'server');
 const pkgs = PURE.filter((p) => existsSync(join(server, 'internal', p))).map(
   (p) => `./internal/${p}`,

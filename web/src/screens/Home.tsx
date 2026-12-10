@@ -17,6 +17,7 @@ import { AppCard, type AppActions } from './AppCard';
 import { AppDrawer } from './AppDrawer';
 import { ApprovalDialog } from './ApprovalDialog';
 import { groupOf, isActive, proxyAddress, type Group } from './appStatus';
+import { NotificationsDrawer } from './NotificationsDrawer';
 import { QuitDialog } from './QuitDialog';
 import { SettingsDrawer } from './SettingsDrawer';
 
@@ -55,6 +56,7 @@ export function Home({ version, notice, noticeFailed }: HomeProps) {
   const [detail, setDetail] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(Boolean(notice));
   const [addOpen, setAddOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [quitOpen, setQuitOpen] = useState(false);
   const quitButton = useRef<HTMLButtonElement>(null);
 
@@ -111,6 +113,7 @@ export function Home({ version, notice, noticeFailed }: HomeProps) {
       header={
         <Toolbar title="HomeBase">
           <Button onClick={() => setAddOpen(true)}>Add from GitHub</Button>
+          <Button onClick={() => setNotificationsOpen(true)}>Notifications</Button>
           <Button onClick={() => setSettingsOpen(true)}>Settings</Button>
           <Button ref={quitButton} onClick={() => setQuitOpen(true)}>
             Quit
@@ -160,6 +163,9 @@ export function Home({ version, notice, noticeFailed }: HomeProps) {
         <ApprovalDialog app={reviewApp} onClose={() => setReviewing(null)} />
       ) : null}
       {detailApp ? <AppDrawer app={detailApp} onClose={() => setDetail(null)} /> : null}
+      {notificationsOpen ? (
+        <NotificationsDrawer onClose={() => setNotificationsOpen(false)} />
+      ) : null}
       {settingsOpen ? <SettingsDrawer onClose={() => setSettingsOpen(false)} /> : null}
       {addOpen ? (
         <AddFromGitHub

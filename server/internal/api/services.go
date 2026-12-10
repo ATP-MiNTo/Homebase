@@ -6,6 +6,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/auth"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/github"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
 )
 
 // Apps is the app list and lifecycle (registry and supervisor). Errors are the sentinels of
@@ -49,4 +50,9 @@ type GitHubService interface {
 	// Forget drops the cached repository list after the account changed.
 	Forget()
 	Clone(owner, repo string) error
+}
+
+// NotificationLog is the delivery log of the messages between apps, newest first.
+type NotificationLog interface {
+	ListNotifications(ctx context.Context, limit int) ([]store.Notification, error)
 }

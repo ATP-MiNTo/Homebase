@@ -82,6 +82,24 @@ func (e AppState) Valid() bool {
 	}
 }
 
+// Defines values for NotificationStatus.
+const (
+	Delivered NotificationStatus = "delivered"
+	Queued    NotificationStatus = "queued"
+)
+
+// Valid indicates whether the value is a known member of the NotificationStatus enum.
+func (e NotificationStatus) Valid() bool {
+	switch e {
+	case Delivered:
+		return true
+	case Queued:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateOutcome.
 const (
 	FastForward      UpdateOutcome = "fast_forward"
@@ -139,26 +157,27 @@ type AccountsGithubMethod string
 
 // App defines model for App.
 type App struct {
-	Address         *string        `json:"address,omitempty"`
-	ApprovalChanged *bool          `json:"approvalChanged,omitempty"`
-	Branch          *string        `json:"branch,omitempty"`
-	Command         *[]string      `json:"command,omitempty"`
-	Commit          *string        `json:"commit,omitempty"`
-	Direct          *bool          `json:"direct,omitempty"`
-	ExitCode        *int           `json:"exitCode,omitempty"`
-	Fingerprint     *string        `json:"fingerprint,omitempty"`
-	Folder          string         `json:"folder"`
-	Health          *string        `json:"health,omitempty"`
-	Id              *string        `json:"id,omitempty"`
-	LastLines       *[]string      `json:"lastLines,omitempty"`
-	ManifestError   *ManifestError `json:"manifestError,omitempty"`
-	Message         *string        `json:"message,omitempty"`
-	Name            *string        `json:"name,omitempty"`
-	OfferLastGood   bool           `json:"offerLastGood"`
-	Origin          *string        `json:"origin,omitempty"`
-	Port            *int           `json:"port,omitempty"`
-	State           AppState       `json:"state"`
-	Update          *UpdateOutcome `json:"update,omitempty"`
+	Address         *string           `json:"address,omitempty"`
+	ApprovalChanged *bool             `json:"approvalChanged,omitempty"`
+	Branch          *string           `json:"branch,omitempty"`
+	Command         *[]string         `json:"command,omitempty"`
+	Commit          *string           `json:"commit,omitempty"`
+	Direct          *bool             `json:"direct,omitempty"`
+	ExitCode        *int              `json:"exitCode,omitempty"`
+	Fingerprint     *string           `json:"fingerprint,omitempty"`
+	Folder          string            `json:"folder"`
+	Health          *string           `json:"health,omitempty"`
+	Id              *string           `json:"id,omitempty"`
+	LastLines       *[]string         `json:"lastLines,omitempty"`
+	ManifestError   *ManifestError    `json:"manifestError,omitempty"`
+	Message         *string           `json:"message,omitempty"`
+	Name            *string           `json:"name,omitempty"`
+	Notifications   *AppNotifications `json:"notifications,omitempty"`
+	OfferLastGood   bool              `json:"offerLastGood"`
+	Origin          *string           `json:"origin,omitempty"`
+	Port            *int              `json:"port,omitempty"`
+	State           AppState          `json:"state"`
+	Update          *UpdateOutcome    `json:"update,omitempty"`
 }
 
 // AppList defines model for AppList.
@@ -166,6 +185,13 @@ type AppList struct {
 	Apps    []App  `json:"apps"`
 	AppsDir string `json:"appsDir"`
 	Version int64  `json:"version"`
+}
+
+// AppNotifications defines model for AppNotifications.
+type AppNotifications struct {
+	Accepts []string `json:"accepts"`
+	From    []string `json:"from"`
+	Webhook string   `json:"webhook"`
 }
 
 // AppState defines model for AppState.
@@ -193,6 +219,23 @@ type ManifestError struct {
 	Field   string `json:"field"`
 	Message string `json:"message"`
 }
+
+// Notification defines model for Notification.
+type Notification struct {
+	Attempts    int                `json:"attempts"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	DeliveredAt *time.Time         `json:"deliveredAt,omitempty"`
+	From        string             `json:"from"`
+	Id          string             `json:"id"`
+	LastError   *string            `json:"lastError,omitempty"`
+	Status      NotificationStatus `json:"status"`
+	Title       string             `json:"title"`
+	To          string             `json:"to"`
+	Type        string             `json:"type"`
+}
+
+// NotificationStatus defines model for Notification.Status.
+type NotificationStatus string
 
 // OAuthComplete defines model for OAuthComplete.
 type OAuthComplete struct {
@@ -301,6 +344,11 @@ type ListReposParams struct {
 	Refresh *bool   `form:"refresh,omitempty" json:"refresh,omitempty"`
 }
 
+// ListNotificationsParams defines parameters for ListNotifications.
+type ListNotificationsParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ApproveAppJSONRequestBody defines body for ApproveApp for application/json ContentType.
 type ApproveAppJSONRequestBody = ApproveRequest
 
@@ -372,6 +420,9 @@ type ServerInterface interface {
 
 	// (GET /api/github/repos)
 	ListRepos(w http.ResponseWriter, r *http.Request, params ListReposParams)
+
+	// (GET /api/notifications)
+	ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams)
 
 	// (POST /api/oauth/complete)
 	CompleteOAuth(w http.ResponseWriter, r *http.Request)
@@ -822,6 +873,39 @@ func (siw *ServerInterfaceWrapper) ListRepos(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// ListNotifications operation middleware
+func (siw *ServerInterfaceWrapper) ListNotifications(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListNotificationsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListNotifications(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CompleteOAuth operation middleware
 func (siw *ServerInterfaceWrapper) CompleteOAuth(w http.ResponseWriter, r *http.Request) {
 
@@ -1137,6 +1221,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/github/pat", wrapper.PutGitHubPAT)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github/repos", wrapper.ListRepos)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/clone", wrapper.CloneRepo)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/notifications", wrapper.ListNotifications)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/quit", wrapper.Quit)
 
 	return m
@@ -1727,6 +1812,47 @@ func (response ListReposdefaultApplicationProblemPlusJSONResponse) VisitListRepo
 	return err
 }
 
+type ListNotificationsRequestObject struct {
+	Params ListNotificationsParams
+}
+
+type ListNotificationsResponseObject interface {
+	VisitListNotificationsResponse(w http.ResponseWriter) error
+}
+
+type ListNotifications200JSONResponse struct {
+	Notifications []Notification `json:"notifications"`
+}
+
+func (response ListNotifications200JSONResponse) VisitListNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListNotificationsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListNotificationsdefaultApplicationProblemPlusJSONResponse) VisitListNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CompleteOAuthRequestObject struct {
 	Body *CompleteOAuthJSONRequestBody
 }
@@ -2217,6 +2343,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/github/repos)
 	ListRepos(ctx context.Context, request ListReposRequestObject) (ListReposResponseObject, error)
+
+	// (GET /api/notifications)
+	ListNotifications(ctx context.Context, request ListNotificationsRequestObject) (ListNotificationsResponseObject, error)
 
 	// (POST /api/oauth/complete)
 	CompleteOAuth(ctx context.Context, request CompleteOAuthRequestObject) (CompleteOAuthResponseObject, error)
@@ -2726,6 +2855,32 @@ func (sh *strictHandler) ListRepos(w http.ResponseWriter, r *http.Request, param
 	}
 }
 
+// ListNotifications operation middleware
+func (sh *strictHandler) ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams) {
+	var request ListNotificationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListNotifications(ctx, request.(ListNotificationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListNotifications")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListNotificationsResponseObject); ok {
+		if err := validResponse.VisitListNotificationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CompleteOAuth operation middleware
 func (sh *strictHandler) CompleteOAuth(w http.ResponseWriter, r *http.Request) {
 	var request CompleteOAuthRequestObject
@@ -3047,48 +3202,51 @@ func (sh *strictHandler) GetTools(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

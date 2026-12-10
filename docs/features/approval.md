@@ -1,16 +1,18 @@
 # Approval
 
-Status: Built. PRD: [5.2](../PRD.md#52-trust-and-approval). Spec: [6](../TECH_SPEC.md#6-approval). Related: [discovery.md](discovery.md).
+Status: Built. PRD: [5.2](../PRD.md#52-trust-and-approval). Spec: [6](../TECH_SPEC.md#6-approval). Related: [discovery.md](discovery.md), [notifications.md](notifications.md).
 
 ## Purpose
 
 Nothing in an app folder runs until the owner has seen and approved exactly what will run. A
-change to the id, origin, start command for this OS or port asks again.
+change to the id, origin, start command for this OS, port or `notifications` block asks again.
 
 ## Data model
 
 - `apps.approved_fingerprint` and `apps.approved_at`.
-- `App.fingerprint`: SHA-256 hex of the canonical JSON of `{id, folder, origin, command, port}`, where `folder` is the
+- `App.fingerprint`: SHA-256 hex of the canonical JSON of `{id, folder, origin, command, port}`
+  plus `notifications: {accepts, webhook, from}` when the manifest has that block (left out when it
+  has not, so an app without it keeps the fingerprint it had before), where `folder` is the
   absolute cleaned path of the app folder, so a different folder with the same id, origin and
   command is not approved. Adding `folder` invalidated approvals stored before it (acceptable
   before release; apps are approved again once).
@@ -27,7 +29,8 @@ change to the id, origin, start command for this OS or port asks again.
 - [server/internal/store/apps.go](../../server/internal/store/apps.go) - `Approve`,
   `ForgetApproval`.
 - [web/src/screens/ApprovalDialog.tsx](../../web/src/screens/ApprovalDialog.tsx) - shows folder,
-  origin, branch, command and address; Approve sends the fingerprint that was shown. The command
+  origin, branch, command and address, and for an app that receives messages who may notify it,
+  the message types and the webhook path; Approve sends the fingerprint that was shown. The command
   is shown as one chip per argument, so argument boundaries stay visible.
 
 ## Key flows
@@ -48,6 +51,9 @@ None.
 - The server never trusts the page's idea of the app: it recomputes the fingerprint at approval.
 - Start is refused unless the stored fingerprint equals the current one, at the click and again
   right before the process starts (see [running.md](running.md)).
+- A changed allow-list, type list or webhook needs approval again, so a pull cannot widen who may
+  notify an app without the owner seeing it. An app that is not approved is not a receiver
+  ([notifications.md](notifications.md)).
 - The fingerprint covers the command for the current OS only, so approving on one OS does not
   approve another OS's command.
 

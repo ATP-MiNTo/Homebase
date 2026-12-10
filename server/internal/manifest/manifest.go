@@ -41,6 +41,7 @@ const (
 	CodeHealth        = "manifest_bad_health"
 	CodeRequires      = "manifest_bad_requires"
 	CodePort          = "manifest_bad_port"
+	CodeNotifications = "manifest_bad_notifications"
 	CodeTrailingValue = "manifest_trailing_value"
 )
 
@@ -73,6 +74,25 @@ type Requirement struct {
 	Version Version
 }
 
+// Limits of the notifications field.
+const (
+	MaxAccepts = 32
+	MaxFrom    = 64
+	maxTypeLen = 64
+	// AnySender in the from list lets every app notify this one.
+	AnySender = "*"
+)
+
+var typePattern = regexp.MustCompile(`^[a-z0-9]+(?:[.-][a-z0-9]+)*$`)
+
+// Notifications is what an app declares to receive messages from other apps
+// (docs/notifications-protocol.md). An app without it can still send.
+type Notifications struct {
+	Accepts []string // message types
+	Webhook string   // path on the app that takes POSTed messages
+	From    []string // sender ids, or exactly ["*"]
+}
+
 // Manifest is a validated homebase.json.
 type Manifest struct {
 	Protocol int
@@ -83,6 +103,8 @@ type Manifest struct {
 	Health   string
 	Requires []Requirement // sorted by tool name
 	Port     int           // 0 when proxied
+
+	Notifications *Notifications // nil when the app does not receive
 }
 
 // Tools known to the requires field.
@@ -104,6 +126,14 @@ type raw struct {
 	Health   *string           `json:"health"`
 	Requires map[string]string `json:"requires"`
 	Port     *json.RawMessage  `json:"port"`
+
+	Notifications *rawNotifications `json:"notifications"`
+}
+
+type rawNotifications struct {
+	Accepts *[]string `json:"accepts"`
+	Webhook *string   `json:"webhook"`
+	From    *[]string `json:"from"`
 }
 
 // Parse decodes and validates data.
@@ -193,11 +223,10 @@ func validate(r raw) (Manifest, *Error) {
 
 	m.Health = "/"
 	if r.Health != nil {
-		h := *r.Health
-		if !strings.HasPrefix(h, "/") || strings.Contains(h, "//") || len(h) > 256 || hasControl(h) || strings.ContainsAny(h, " #\\") {
+		if !validPath(*r.Health) {
 			return m, &Error{Field: "health", Code: CodeHealth, Message: "must be a path starting with /, without //, at most 256 characters"}
 		}
-		m.Health = h
+		m.Health = *r.Health
 	}
 
 	for _, tool := range Tools {
@@ -226,7 +255,65 @@ func validate(r raw) (Manifest, *Error) {
 		}
 		m.Port = p
 	}
+
+	if r.Notifications != nil {
+		n, err := checkNotifications(r.Notifications)
+		if err != nil {
+			return m, err
+		}
+		m.Notifications = n
+	}
 	return m, nil
+}
+
+// validPath applies the path rules of health and notifications.webhook.
+func validPath(p string) bool {
+	return strings.HasPrefix(p, "/") && !strings.Contains(p, "//") && len(p) <= 256 && !hasControl(p) &&
+		!strings.ContainsAny(p, " #\\")
+}
+
+func checkNotifications(r *rawNotifications) (*Notifications, *Error) {
+	bad := func(field, msg string) *Error { return &Error{Field: field, Code: CodeNotifications, Message: msg} }
+	if r.Accepts == nil {
+		return nil, missing("notifications.accepts")
+	}
+	if n := len(*r.Accepts); n < 1 || n > MaxAccepts {
+		return nil, bad("notifications.accepts", "must have 1 to 32 types")
+	}
+	for i, typ := range *r.Accepts {
+		field := fmt.Sprintf("notifications.accepts[%d]", i)
+		switch {
+		case len(typ) > maxTypeLen || !typePattern.MatchString(typ):
+			return nil, bad(field, "must be lower case words joined by . or -, at most 64 characters")
+		case slices.Contains((*r.Accepts)[:i], typ):
+			return nil, bad(field, "is listed twice")
+		}
+	}
+	if r.Webhook == nil {
+		return nil, missing("notifications.webhook")
+	}
+	if !validPath(*r.Webhook) {
+		return nil, bad("notifications.webhook", "must be a path starting with /, without //, at most 256 characters")
+	}
+	if r.From == nil {
+		return nil, missing("notifications.from")
+	}
+	from := *r.From
+	if n := len(from); n < 1 || n > MaxFrom {
+		return nil, bad("notifications.from", "must have 1 to 64 app ids, or exactly [\"*\"]")
+	}
+	for i, id := range from {
+		field := fmt.Sprintf("notifications.from[%d]", i)
+		switch {
+		case id == AnySender && len(from) > 1:
+			return nil, bad(field, "* must be the only entry")
+		case id != AnySender && !idPattern.MatchString(id):
+			return nil, bad(field, "must be an app id or *")
+		case slices.Contains(from[:i], id):
+			return nil, bad(field, "is listed twice")
+		}
+	}
+	return &Notifications{Accepts: slices.Clone(*r.Accepts), Webhook: *r.Webhook, From: slices.Clone(from)}, nil
 }
 
 func missing(field string) *Error {

@@ -298,6 +298,27 @@ paths:
       responses:
         '202': { description: Clone begun; progress over SSE }
         default: { $ref: '#/components/responses/Problem' }
+  /api/notifications:
+    get:
+      operationId: listNotifications
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+      responses:
+        '200':
+          description: Messages between apps, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [notifications]
+                properties:
+                  notifications:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+        default: { $ref: '#/components/responses/Problem' }
   /api/quit:
     post:
       operationId: quit
@@ -413,6 +434,34 @@ components:
           items: { type: string }
         offerLastGood: { type: boolean }
         commit: { type: string }
+        notifications: { $ref: '#/components/schemas/AppNotifications' }
+    AppNotifications:
+      type: object
+      additionalProperties: false
+      required: [accepts, webhook, from]
+      properties:
+        accepts:
+          type: array
+          items: { type: string }
+        webhook: { type: string }
+        from:
+          type: array
+          items: { type: string }
+    Notification:
+      type: object
+      additionalProperties: false
+      required: [id, from, to, type, title, status, attempts, createdAt]
+      properties:
+        id: { type: string }
+        from: { type: string }
+        to: { type: string }
+        type: { type: string }
+        title: { type: string }
+        status: { type: string, enum: [queued, delivered] }
+        attempts: { type: integer }
+        lastError: { type: string }
+        createdAt: { type: string, format: date-time }
+        deliveredAt: { type: string, format: date-time }
     AppList:
       type: object
       additionalProperties: false

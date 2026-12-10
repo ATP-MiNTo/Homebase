@@ -1,6 +1,10 @@
 package approval
 
-import "testing"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"testing"
+)
 
 func TestFingerprint(t *testing.T) {
 	base := Input{ID: "a", Origin: "https://github.com/o/a.git", Command: []string{"sh", "start.sh"}}
@@ -21,10 +25,39 @@ func TestFingerprint(t *testing.T) {
 			t.Errorf("%+v has the same fingerprint", c)
 		}
 	}
+	n := &Notifications{Accepts: []string{"alert"}, Webhook: "/n", From: []string{"b"}}
+	with := base
+	with.Notifications = n
+	if Fingerprint(with) == fp {
+		t.Error("notifications do not change the fingerprint")
+	}
+	for _, c := range []*Notifications{
+		{Accepts: []string{"alert", "x"}, Webhook: "/n", From: []string{"b"}},
+		{Accepts: []string{"alert"}, Webhook: "/m", From: []string{"b"}},
+		{Accepts: []string{"alert"}, Webhook: "/n", From: []string{"b", "c"}},
+		{Accepts: []string{"alert"}, Webhook: "/n", From: []string{"*"}},
+	} {
+		changed := base
+		changed.Notifications = c
+		if Fingerprint(changed) == Fingerprint(with) {
+			t.Errorf("%+v has the same fingerprint", c)
+		}
+	}
 	if Fingerprint(Input{ID: "a"}) != Fingerprint(Input{ID: "a", Command: []string{}}) {
 		t.Fatal("nil and empty command differ")
 	}
 	if !Approved(fp, fp) || Approved("", "") || Approved(fp, Fingerprint(changes[0])) {
 		t.Fatal("Approved")
+	}
+}
+
+// TestFingerprintWithoutNotificationsIsUnchanged pins the hash of an app without notifications,
+// so approvals made before the field existed stay valid.
+func TestFingerprintWithoutNotificationsIsUnchanged(t *testing.T) {
+	in := Input{ID: "a", Folder: "/apps/a", Origin: "https://github.com/o/a.git", Command: []string{"sh", "start.sh"}, Port: 4317}
+	const old = `{"id":"a","folder":"/apps/a","origin":"https://github.com/o/a.git","command":["sh","start.sh"],"port":4317}`
+	sum := sha256.Sum256([]byte(old))
+	if got, want := Fingerprint(in), hex.EncodeToString(sum[:]); got != want {
+		t.Fatalf("fingerprint changed for an app without notifications: %s != %s", got, want)
 	}
 }

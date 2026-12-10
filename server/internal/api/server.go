@@ -25,6 +25,9 @@ const (
 	LoopbackOrigin = "http://" + LoopbackHost
 )
 
+// hubPrefix is the path of the notification hub API (api/hub-openapi.yaml).
+const hubPrefix = "/hub/v1/"
+
 // Config holds what the handler needs. Services of later features may be nil; their endpoints
 // then answer 501.
 type Config struct {
@@ -35,6 +38,11 @@ type Config struct {
 	Apps     Apps
 	Settings SettingsService
 	GitHub   GitHubService
+	// Notifications is the delivery log shown to the owner.
+	Notifications NotificationLog
+	// Hub serves /hub/v1/ on the loopback address, for the apps HomeBase started. It does its own
+	// authentication, which the page's session and CSRF checks do not cover.
+	Hub http.Handler
 	// Proxy serves requests for <id>.localhost:4300.
 	Proxy http.Handler
 	// Events serves GET /events.
@@ -107,6 +115,12 @@ func New(cfg Config) (http.Handler, error) {
 			h.oauthCallback(w, r)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/session":
 			home.ServeHTTP(w, r)
+		case strings.HasPrefix(r.URL.Path, hubPrefix):
+			if cfg.Hub == nil {
+				mw.WriteProblem(w, http.StatusNotImplemented, codeNotImplemented, "not available in this build")
+				return
+			}
+			cfg.Hub.ServeHTTP(w, r)
 		default:
 			mw.WriteProblem(w, http.StatusMisdirectedRequest, mw.CodeMisdirectedHost, "")
 		}

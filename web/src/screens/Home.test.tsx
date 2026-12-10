@@ -44,6 +44,8 @@ const list: AppList = {
   ],
 };
 
+const original = list.apps[0]!;
+
 let calls: { method: string; url: string; body?: string }[] = [];
 
 beforeEach(() => {
@@ -60,7 +62,10 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  list.apps[0] = original;
+  vi.unstubAllGlobals();
+});
 
 function renderHome() {
   return render(
@@ -100,6 +105,50 @@ describe('Home', () => {
     expect(post?.url).toBe('/api/apps/illusion/approve');
     expect(JSON.parse(post?.body ?? '{}')).toEqual({ fingerprint: fp });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows who may notify an app that receives messages', async () => {
+    const user = userEvent.setup();
+    list.apps[0] = {
+      ...original,
+      notifications: {
+        accepts: ['task.done', 'alert'],
+        webhook: '/homebase/notify',
+        from: ['prdashboards', 'room'],
+      },
+    };
+    renderHome();
+    await user.click(await screen.findByRole('button', { name: 'Review' }));
+    const dialog = screen.getByRole('dialog', { name: 'Run Illusion?' });
+    expect(within(dialog).getByText('Can be notified by')).toBeInTheDocument();
+    expect(within(dialog).getByText('prdashboards, room')).toBeInTheDocument();
+    expect(within(dialog).getByText('task.done, alert')).toBeInTheDocument();
+    expect(within(dialog).getByText('/homebase/notify')).toBeInTheDocument();
+  });
+
+  it('says when any app may notify it', async () => {
+    const user = userEvent.setup();
+    list.apps[0] = {
+      ...original,
+      notifications: { accepts: ['alert'], webhook: '/n', from: ['*'] },
+    };
+    renderHome();
+    await user.click(await screen.findByRole('button', { name: 'Review' }));
+    expect(screen.getByText('Any app on this computer')).toBeInTheDocument();
+  });
+
+  it('shows nothing about notifications for an app that does not receive', async () => {
+    const user = userEvent.setup();
+    renderHome();
+    await user.click(await screen.findByRole('button', { name: 'Review' }));
+    expect(screen.queryByText('Can be notified by')).not.toBeInTheDocument();
+  });
+
+  it('opens the notifications drawer from the toolbar', async () => {
+    const user = userEvent.setup();
+    renderHome();
+    await user.click(await screen.findByRole('button', { name: 'Notifications' }));
+    expect(screen.getByRole('dialog', { name: 'Notifications' })).toBeInTheDocument();
   });
 
   it('cancels the approval dialog with Escape', async () => {

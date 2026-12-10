@@ -158,7 +158,10 @@ HomeBase never stashes, resets, discards changes, switches branches or force-upd
   CSRF checks on every HomeBase API request. No CORS.
 - The proxy serves only `<id>.localhost:4300` names of approved apps. It is not a generic proxy.
 - Tokens only in the OS keychain or the encrypted fallback. Never in logs, files in the apps folder,
-  API responses or git config.
+  API responses or git config. The GitHub token never reaches an app. An app gets one HomeBase
+  secret, its own per-run notification hub token, which lives in memory only and ends with the run.
+- Apps on this computer may notify each other only through HomeBase, which checks the sender and
+  the receiver's approved allow-list ([notifications-protocol.md](notifications-protocol.md)).
 - Start commands run without a shell, with fixed arguments, from the app folder.
 - Nothing in an app folder runs before approval.
 

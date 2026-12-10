@@ -4,6 +4,7 @@ import (
 	"net"
 	"strconv"
 	"testing"
+	"time"
 )
 
 type listener struct {
@@ -23,3 +24,5 @@ func freeListener(t *testing.T) listener {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+func sleep10() { time.Sleep(10 * time.Millisecond) }

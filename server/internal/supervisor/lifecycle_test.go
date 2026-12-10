@@ -106,10 +106,16 @@ func newRig(t *testing.T, mutate ...func(*Config)) *rig {
 // add lists an approved app that runs testapp with args.
 func (r *rig) add(t *testing.T, id string, port int, args ...string) {
 	t.Helper()
+	r.addWith(t, id, port, nil, args...)
+}
+
+// addWith is add for an app that declares notifications.
+func (r *rig) addWith(t *testing.T, id string, port int, n *manifest.Notifications, args ...string) {
+	t.Helper()
 	cmd := append([]string{testutil.TestApp(t)}, args...)
 	e := registry.Entry{Folder: id, HasManifest: true, Origin: "https://github.com/o/" + id + ".git",
 		Manifest: &manifest.Manifest{Protocol: 1, ID: id, Name: "App " + id, Branch: "main", Health: "/", Port: port,
-			Start: manifest.Start{Unix: cmd, Windows: cmd}}}
+			Start: manifest.Start{Unix: cmd, Windows: cmd}, Notifications: n}}
 	if err := os.MkdirAll(filepath.Join(r.apps, id), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -418,8 +424,14 @@ func TestOrphansFromAnEarlierRun(t *testing.T) {
 }
 
 func TestAppEnvDropsHomeBaseVariables(t *testing.T) {
-	got := appEnv([]string{"PATH=/bin", "HOMEBASE_GIT_TOKEN=x", "homebase_url=y", "HOMEBASE=0", "HOMEBASEX=1"}, "http://a.localhost:4300")
+	base := []string{"PATH=/bin", "HOMEBASE_GIT_TOKEN=x", "homebase_url=y", "HOMEBASE_HUB_TOKEN=old", "HOMEBASE=0", "HOMEBASEX=1"}
+	got := appEnv(base, "http://a.localhost:4300", "")
 	want := "PATH=/bin HOMEBASEX=1 HOMEBASE=1 HOMEBASE_URL=http://a.localhost:4300"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("%v", got)
+	}
+	got = appEnv(base, "http://a.localhost:4300", "tok")
+	want += " HOMEBASE_HUB_URL=http://127.0.0.1:4300/hub/v1 HOMEBASE_HUB_TOKEN=tok"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("%v", got)
 	}

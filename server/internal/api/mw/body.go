@@ -19,8 +19,13 @@ const MaxBodyBytes = 64 << 10
 
 // Validate checks the content type, size and JSON shape of write bodies, then validates the
 // request against the OpenAPI document. Requests for paths missing from the document pass
-// through, so the router can answer 404.
+// through, so the router can answer 404. Only the protected surface is checked.
 func Validate(spec *openapi3.T) (func(http.Handler) http.Handler, error) {
+	return ValidateWhere(spec, Protected)
+}
+
+// ValidateWhere is Validate for the requests that applies selects, such as the hub's own paths.
+func ValidateWhere(spec *openapi3.T, applies func(*http.Request) bool) (func(http.Handler) http.Handler, error) {
 	router, err := legacy.NewRouter(spec)
 	if err != nil {
 		return nil, err
@@ -28,7 +33,7 @@ func Validate(spec *openapi3.T) (func(http.Handler) http.Handler, error) {
 	opts := &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !Protected(r) {
+			if !applies(r) {
 				next.ServeHTTP(w, r)
 				return
 			}

@@ -1,6 +1,6 @@
 # Apps folder and discovery
 
-Status: Built. PRD: [5.1](../PRD.md#51-apps-folder-and-discovery). Spec: [5](../TECH_SPEC.md#5-apps-folder-and-manifest). Related: [approval.md](approval.md), [settings.md](settings.md), [storage.md](storage.md).
+Status: Built. PRD: [5.1](../PRD.md#51-apps-folder-and-discovery). Spec: [5](../TECH_SPEC.md#5-apps-folder-and-manifest). Related: [approval.md](approval.md), [settings.md](settings.md), [storage.md](storage.md), [notifications.md](notifications.md).
 
 ## Purpose
 

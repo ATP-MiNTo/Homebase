@@ -12,6 +12,8 @@ export type Settings = S['Settings'];
 export type Setup = S['Setup'];
 export type Accounts = S['Accounts'];
 export type Repo = S['Repo'];
+export type Notification = S['Notification'];
+export type AppNotifications = S['AppNotifications'];
 export type Problem = S['Problem'];
 export type Session = S['Session'];
 
@@ -33,4 +35,8 @@ export interface CloneEvent {
   done?: boolean;
   error?: string;
   folder?: string;
+}
+export interface NotificationEvent {
+  /** How many messages were stored or changed status. */
+  count: number;
 }

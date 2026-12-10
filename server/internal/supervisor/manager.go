@@ -85,6 +85,21 @@ type Publisher interface {
 	Publish(event string, payload any) error
 }
 
+// TokenIssuer gives each run of an app its own notification hub token (package hub). The token
+// is for that run only: it is revoked when the run ends.
+type TokenIssuer interface {
+	Issue(appID string) string
+	Revoke(appID string)
+}
+
+// Observer is told when an app becomes ready and when its run ends. Calls come from the
+// supervisor's goroutines, never while the manager's lock is held, but they must not block: the
+// next state change waits for them.
+type Observer interface {
+	AppRunning(id string)
+	AppStopped(id string)
+}
+
 // Config holds what the manager needs.
 type Config struct {
 	Store     Store
@@ -99,6 +114,8 @@ type Config struct {
 	Topics Topics
 	Tools  Tools
 	Git    Git
+	// Tokens issues the hub token an app gets in its environment; nil gives apps none.
+	Tokens TokenIssuer
 	// Reload reads a folder again after git changed it; set with SetReloader.
 	Reload Reloader
 	// DataDir holds logs/<id>/last.log.
@@ -118,11 +135,12 @@ type Manager struct {
 
 	orphans []store.Run
 
-	mu      sync.Mutex
-	appsDir string
-	apps    map[string]*app // by folder
-	rows    map[string]store.App
-	version int64
+	mu       sync.Mutex
+	observer Observer
+	appsDir  string
+	apps     map[string]*app // by folder
+	rows     map[string]store.App
+	version  int64
 }
 
 type app struct {
@@ -166,6 +184,14 @@ func (m *Manager) SetReloader(r Reloader) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cfg.Reload = r
+}
+
+// SetObserver sets who hears of apps becoming ready and ending; the notification hub, which is
+// created after the manager.
+func (m *Manager) SetObserver(o Observer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.observer = o
 }
 
 // Replace implements registry.Listener: the full list after a scan.
@@ -306,7 +332,11 @@ func (m *Manager) fingerprint(a *app) string {
 	if abs, err := filepath.Abs(folder); err == nil {
 		folder = abs
 	}
-	return approval.Fingerprint(approval.Input{ID: man.ID, Folder: folder, Origin: a.entry.Origin, Command: m.command(a), Port: man.Port})
+	in := approval.Input{ID: man.ID, Folder: folder, Origin: a.entry.Origin, Command: m.command(a), Port: man.Port}
+	if n := man.Notifications; n != nil {
+		in.Notifications = &approval.Notifications{Accepts: n.Accepts, Webhook: n.Webhook, From: n.From}
+	}
+	return approval.Fingerprint(in)
 }
 
 // listState is the state shown for an app that is not running anything.
@@ -344,6 +374,9 @@ func (m *Manager) view(a *app, counts map[string]int) gen.App {
 		}
 		v.Command = ptr(m.command(a))
 		v.Fingerprint = ptr(m.fingerprint(a))
+		if n := man.Notifications; n != nil {
+			v.Notifications = &gen.AppNotifications{Accepts: n.Accepts, Webhook: n.Webhook, From: n.From}
+		}
 	}
 	if a.state == gen.Stopped || a.state == gen.Failed {
 		v.State = m.listState(a, counts)
