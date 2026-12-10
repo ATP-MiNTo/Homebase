@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -159,6 +160,9 @@ func TestFetchFailures(t *testing.T) {
 }
 
 func TestFetchBlocksSSHOriginWithUnlistedKeyWithoutRunningFetch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a sh wrapper around git to record calls")
+	}
 	origin, _ := remote(t)
 	dir := clone(t, origin)
 	run(t, dir, "remote", "set-url", "origin", "git@github.com:o/r.git")
