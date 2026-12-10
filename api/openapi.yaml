@@ -393,6 +393,8 @@ components:
           rollback,
           skip_offline,
           skip_no_access,
+          skip_blocked,
+          skip_fetch_failed,
           skip_local_changes,
           skip_other_branch,
           skip_diverged,

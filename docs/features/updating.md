@@ -29,7 +29,7 @@ commands to read state, not four.
 - [server/internal/update](../../server/internal/update) - `Decide`, the pure update decision of
   TECH_SPEC 7.2.
 - [server/internal/gitops/update.go](../../server/internal/gitops/update.go) - `Fetch` (with the
-  fetch failure classified as offline or no access), `State`, `Clean`, `FastForward`, `Checkout`,
+  fetch failure classified as offline, no access, blocked or failed), `State`, `Clean`, `FastForward`, `Checkout`,
   `CheckoutDetach`.
 - [server/internal/supervisor/lifecycle.go](../../server/internal/supervisor/lifecycle.go) -
   `prepare`, `runUpdate`, `StartLastGood`, `offerLastGood`.
@@ -48,7 +48,16 @@ commands to read state, not four.
    Stop during the update cancels the fetch and the reads, but not a git write already running
    (`FastForward`, `Checkout`, `CheckoutDetach` get `context.WithoutCancel`, their own timeout
    still applies); the context is checked after each write and the start ends as stopped.
-2. A skip is logged and the folder starts as it is. A failed fast-forward or checkout fails the
+2. A failed fetch is classified by `classifyFetch`: access phrases in stderr (authentication
+   failed, repository not found, permission denied, host key verification failed, 401/403) are
+   `no_access` (`skip_no_access`); network phrases (could not resolve host, failed to connect,
+   connection timed out, refused or reset, network is unreachable, or the run's own "timed out
+   after") are `offline` (`skip_offline`); git's "transport '...' not allowed" is `blocked`
+   (`skip_blocked`); everything else, including a failed local config read, is `fetch_failed`
+   (`skip_fetch_failed`). When the config read makes the fetch hardened (see [github.md](github.md))
+   and the origin is not https, `Fetch` returns `blocked` without running git, because the
+   hardening sets `protocol.ssh.allow=never`. The card says so and asks for an https remote.
+   A skip is logged and the folder starts as it is. A failed fast-forward or checkout fails the
    start with the git error.
 3. When the folder changed, `prepare` calls the registry's `Reload`, so the next step reads the new
    `homebase.json`; `launch` then checks approval against the new fingerprint, and a changed
@@ -80,14 +89,18 @@ config keys; see [github.md](github.md)). Restart never fetches.
 
 ## Tests
 
-- [server/internal/update](../../server/internal/update) - table tests of `Decide`.
+- [server/internal/update](../../server/internal/update) - table tests of `Decide` and the outcome texts, including `skip_blocked` and `skip_fetch_failed`.
 - [server/internal/gitops/update_test.go](../../server/internal/gitops/update_test.go) - fetch,
-  state, fast-forward and checkout against real temporary repositories.
+  state, fast-forward and checkout against real temporary repositories; the `classifyFetch` table
+  (access, offline, blocked, failed); an SSH origin with an unlisted config key is `blocked` and
+  git never runs a fetch; an unreadable config is `fetch_failed`.
 - [server/internal/supervisor/update_test.go](../../server/internal/supervisor/update_test.go) -
   broken update, last working version, return to branch, local changes and a changed command,
   with real git and the test app.
 - [server/internal/api/apps_test.go](../../server/internal/api/apps_test.go) - the endpoint and its
   errors.
+- [web/src/screens/appStatus.test.ts](../../web/src/screens/appStatus.test.ts) - `updateText` for
+  offline, blocked and fetch failed.
 - [web/src/screens/Run.test.tsx](../../web/src/screens/Run.test.tsx) - the button and the update
   line.
 - [e2e/specs/update.spec.ts](../../e2e/specs/update.spec.ts) - local changes, a broken update with

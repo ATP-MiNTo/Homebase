@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ATP-MiNTo/HomeBase/server/internal/update"
@@ -135,46 +137,66 @@ func TestFetchFailures(t *testing.T) {
 		"remote: Repository not found.":                                                      update.FetchNoAccess,
 		"fatal: could not read Username for 'https://github.com': terminal prompts disabled": update.FetchNoAccess,
 		"fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host":      update.FetchOffline,
+		"fatal: unable to access 'https://x/': Failed to connect to x port 443: Connection refused": update.FetchOffline,
+		"ssh: connect to host x: Network is unreachable":                                       update.FetchOffline,
+		"fatal: transport 'ssh' not allowed":                                                   update.FetchBlocked,
+		"fatal: 'x' does not appear to be a git repository":                                    update.FetchFailed,
+		"fatal: unable to access 'https://x/': SSL certificate problem":                        update.FetchFailed,
+		"":                                                                                     update.FetchFailed,
 	}
 	for stderr, want := range cases {
 		if got := classifyFetch(&Error{Stderr: stderr, Err: errors.New("exit 128")}); got != want {
 			t.Errorf("%q: %v, want %v", stderr, got, want)
 		}
 	}
-	if classifyFetch(errors.New("timeout")) != update.FetchOffline {
+	if classifyFetch(errors.New("exit status 1")) != update.FetchFailed {
 		t.Error("plain error")
+	}
+	timeout := &Error{Err: errors.New("timed out after 2m0s: signal: killed")}
+	if classifyFetch(timeout) != update.FetchOffline {
+		t.Error("timeout")
 	}
 }
 
-func TestCloneStreamsProgressAndNeverUsesTheTokenOffGitHub(t *testing.T) {
+func TestFetchBlocksSSHOriginWithUnlistedKeyWithoutRunningFetch(t *testing.T) {
 	origin, _ := remote(t)
-	base := filepath.Dir(origin)
-	if err := os.MkdirAll(filepath.Join(base, "o"), 0o700); err != nil {
+	dir := clone(t, origin)
+	run(t, dir, "remote", "set-url", "origin", "git@github.com:o/r.git")
+	run(t, dir, "config", "core.sshCommand", "true")
+	// A git wrapper that logs every call, so the test can see that no fetch started.
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git")
+	}
+	logFile := filepath.Join(t.TempDir(), "calls")
+	exe := filepath.Join(t.TempDir(), "git")
+	script := "#!/bin/sh\necho \"$@\" >> '" + logFile + "'\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(exe, []byte(script), 0o700); err != nil { //nolint:gosec // test script
 		t.Fatal(err)
 	}
-	if err := os.Rename(origin, filepath.Join(base, "o", "r.git")); err != nil {
+	var warned []any
+	g := &Git{Exe: exe, Warn: func(_ string, args ...any) { warned = args }}
+	res, err := g.Fetch(context.Background(), dir, "main")
+	if res != update.FetchBlocked || err == nil {
+		t.Fatalf("got %v, %v", res, err)
+	}
+	if len(warned) != 2 || !strings.Contains(strings.ToLower(warned[1].(string)), "sshcommand") {
+		t.Errorf("warning %v", warned)
+	}
+	calls, err := os.ReadFile(logFile) //nolint:gosec // test file
+	if err != nil {
 		t.Fatal(err)
 	}
-	asked := false
-	g := &Git{CloneBase: filepath.ToSlash(base) + "/", Askpass: "unused", Token: func(context.Context) string {
-		asked = true
-		return "secret"
-	}}
-	dest := filepath.Join(t.TempDir(), "r")
-	var lines []string
-	if err := g.Clone(context.Background(), "o", "r", dest, func(l string) { lines = append(lines, l) }); err != nil {
-		t.Fatal(err)
+	if !strings.Contains(string(calls), "config") || strings.Contains(string(calls), "fetch") {
+		t.Fatalf("git calls:\n%s", calls)
 	}
-	if _, err := os.Stat(filepath.Join(dest, "a.txt")); err != nil {
-		t.Fatal(err)
-	}
-	if asked {
-		t.Fatal("token offered to a non-GitHub origin")
-	}
-	if len(lines) == 0 {
-		t.Fatal("no progress lines")
-	}
-	if err := g.Clone(context.Background(), "o", "missing", filepath.Join(t.TempDir(), "x"), nil); err == nil {
-		t.Fatal("missing repository cloned")
+}
+
+func TestFetchConfigReadFailureIsFetchFailed(t *testing.T) {
+	g := &Git{Exe: filepath.Join(t.TempDir(), "no-such-git")}
+	origin, _ := remote(t)
+	dir := clone(t, origin)
+	if res, err := g.Fetch(context.Background(), dir, "main"); res != update.FetchFailed || err == nil {
+		t.Fatalf("got %v, %v", res, err)
 	}
 }

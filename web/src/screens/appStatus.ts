@@ -86,6 +86,8 @@ const UPDATE: Record<string, string> = {
   rollback: 'Last working version',
   skip_offline: 'Not updated: offline',
   skip_no_access: 'Not updated: no access to the repository',
+  skip_blocked: "Not updated: SSH remote blocked by the repo's git config (use an https remote)",
+  skip_fetch_failed: 'Not updated: git fetch failed (see the HomeBase log)',
   skip_local_changes: 'Not updated: the folder has local changes',
   skip_other_branch: 'Not updated: another branch is checked out',
   skip_diverged: 'Not updated: local commits differ from the remote',

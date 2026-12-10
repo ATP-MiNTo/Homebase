@@ -441,7 +441,7 @@ export interface components {
         /** @enum {string} */
         AppState: "not_set_up" | "invalid" | "duplicate_id" | "needs_approval" | "stopped" | "updating" | "building" | "running" | "stopping" | "failed";
         /** @enum {string} */
-        UpdateOutcome: "none" | "up_to_date" | "fast_forward" | "return_to_branch" | "rollback" | "skip_offline" | "skip_no_access" | "skip_local_changes" | "skip_other_branch" | "skip_diverged";
+        UpdateOutcome: "none" | "up_to_date" | "fast_forward" | "return_to_branch" | "rollback" | "skip_offline" | "skip_no_access" | "skip_blocked" | "skip_fetch_failed" | "skip_local_changes" | "skip_other_branch" | "skip_diverged";
         ManifestError: {
             field: string;
             code: string;
