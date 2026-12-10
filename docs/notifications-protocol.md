@@ -30,7 +30,7 @@ An app that only sends needs nothing in `homebase.json`. To receive, add `notifi
 |---|---|---|
 | `accepts` | yes | 1 to 32 unique message types, each `^[a-z0-9]+(?:[.-][a-z0-9]+)*$`, at most 64 characters |
 | `webhook` | yes | Path on your app that takes `POST`ed messages. Starts with `/`, no `//`, at most 256 characters, no spaces or `#` |
-| `from` | yes | App ids that may notify you (1 to 64), or exactly `["*"]` for every app |
+| `from` | yes | A list of 1 to 64 app ids (each up to 32 characters, like `id`) that may notify you, or exactly `["*"]` for every app |
 
 `protocol` stays `1`: the field is optional and additive. An invalid block makes the whole manifest
 invalid, with the field named, for example `notifications.accepts[1]`.
@@ -143,7 +143,7 @@ HomeBase posts the envelope to your webhook:
 |---|---|
 | `Content-Type` | `application/json` |
 | `X-HomeBase-Message-Id` | The envelope's `id` |
-| `X-HomeBase-Timestamp` | Unix seconds when HomeBase sent it |
+| `X-HomeBase-Timestamp` | Unix seconds of this call. Every try, retry and push of a saved message gets a fresh one, so you can refuse old timestamps |
 | `X-HomeBase-Signature` | `sha256=` and the hex HMAC-SHA256 of `timestamp + "." + body`, keyed with your `HOMEBASE_HUB_TOKEN` |
 
 Verify the signature over the raw bytes before you trust a message: any program on the computer can
