@@ -62,6 +62,8 @@ pnpm e2e                        # Playwright against the -tags e2e binary (PW_CH
 - Tokens only in the vault (keychain key) or the passphrase file. Never in logs, API responses,
   git config, URLs or an app's environment. The one exception is an app's own per-run hub token
   (`HOMEBASE_HUB_TOKEN`): memory only, never stored, logged or returned, revoked when the run ends.
+- `GET /api/apps/{id}/open` redirects to an app's own sign-in link. The link's path is a secret:
+  only in the `Location` header, never logged, stored, published or put in a JSON body.
 - `/hub/v1` is for apps only: Host `127.0.0.1:4300`, bearer token, no `Origin` or `Sec-Fetch-Site`,
   its own rate limit and schema. It is not part of `mw.Protected`.
 - No `dangerouslySetInnerHTML`, no inline scripts or styles in the build.
@@ -81,7 +83,7 @@ pnpm e2e                        # Playwright against the -tags e2e binary (PW_CH
 `manifest`, `approval`, `update`, `proxyrules` and `hubrules` are pure: no network, no file system,
 no processes, no clock. Only `gitops` runs git. Only `supervisor` and `proc` start or stop app
 processes. Only `store` touches SQLite. Only `auth` and `github` make outbound HTTP calls, through
-`netguard`; `hub` also calls out, but only to the loopback port of an app HomeBase started. `web/src/screens` never call `fetch`; `web/src/ui` never imports from `api/`.
+`netguard`; `hub` also calls out (webhooks and the `open` path), but only to the loopback port of an app HomeBase started. `web/src/screens` never call `fetch`; `web/src/ui` never imports from `api/`.
 
 ## Testing
 

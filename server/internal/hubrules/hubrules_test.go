@@ -169,3 +169,16 @@ func TestSignature(t *testing.T) {
 		}
 	}
 }
+
+func TestValidOpenPath(t *testing.T) {
+	for in, want := range map[string]bool{
+		"/": true, "/auth/launch#t=abc": true, "/a?b=c#d": true, "/" + strings.Repeat("a", 2047): true,
+		"/" + strings.Repeat("a", 2048): false, "": false, "a": false, "//evil": false, "//": false,
+		"https://x": false, "/a b": false, "/a\tb": false, "/a\nb": false, "/a\x00b": false, "/a\x7fb": false,
+		"/a\u0085b": false, "/a\\b": false, "/a\u00a0b": false, "/é": true,
+	} {
+		if got := ValidOpenPath(in); got != want {
+			t.Errorf("ValidOpenPath(%q) = %v", in, got)
+		}
+	}
+}

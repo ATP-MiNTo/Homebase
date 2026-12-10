@@ -369,6 +369,7 @@ func (m *Manager) view(a *app, counts map[string]int) gen.App {
 		v.Id, v.Name, v.Branch, v.Health = ptr(man.ID), ptr(man.Name), ptr(man.Branch), ptr(man.Health)
 		v.Address = ptr(proxyrules.AppAddress(man.ID, man.Port))
 		v.Direct = ptr(man.Port > 0)
+		v.OpensWithSignIn = ptr(man.Open != "")
 		if man.Port > 0 {
 			v.Port = ptr(man.Port)
 		}

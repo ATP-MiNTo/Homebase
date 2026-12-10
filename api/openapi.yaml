@@ -420,6 +420,7 @@ components:
         port: { type: integer }
         direct: { type: boolean }
         health: { type: string }
+        opensWithSignIn: { type: boolean }
         command:
           type: array
           items: { type: string }

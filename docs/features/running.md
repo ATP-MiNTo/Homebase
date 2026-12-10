@@ -1,6 +1,6 @@
 # Running apps
 
-Status: Built. PRD: [5.6](../PRD.md#56-running). Spec: [8](../TECH_SPEC.md#8-running-apps). Related: [updating.md](updating.md), [proxy.md](proxy.md), [quit.md](quit.md), [approval.md](approval.md), [notifications.md](notifications.md).
+Status: Built. PRD: [5.6](../PRD.md#56-running). Spec: [8](../TECH_SPEC.md#8-running-apps). Related: [updating.md](updating.md), [proxy.md](proxy.md), [quit.md](quit.md), [approval.md](approval.md), [notifications.md](notifications.md), [open-sign-in.md](open-sign-in.md).
 
 ## Purpose
 
@@ -18,7 +18,7 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
 - `apps.last_good_commit`: the commit of the last run that became ready.
 - `<data-dir>/logs/<id>/last.log`: the log of the current or last run, at most 5 MB.
 - `App` fields: `state`, `message`, `exitCode`, `lastLines` (last 50 lines of a failed run),
-  `commit`, `update`.
+  `commit`, `update`, and `opensWithSignIn` ([open-sign-in.md](open-sign-in.md)).
 - API: `POST /api/apps/{id}/start|stop|restart` (202), `GET|DELETE /api/apps/{id}/logs`,
   `GET /api/apps/{id}/runs`, `GET /api/tools`.
 - SSE: `app-status` for every state change; `log {id, lines, reset}` every 100 ms for apps whose
@@ -48,7 +48,9 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
 ## Key flows
 
 1. Start: the page opens an empty tab inside the click, posts start, then points the tab at
-   `http://<id>.localhost:4300`.
+   `http://<id>.localhost:4300`. For an app with its own sign-in link (`opensWithSignIn`) it points
+   the tab at `/api/apps/<id>/open` instead ([open-sign-in.md](open-sign-in.md)), which shows the
+   same "Starting" page and then redirects to the sign-in link.
 2. `Manager.begin` refuses unless the app is approved, valid, unique and stopped or failed; sets
    `updating` and returns 202.
 3. `prepare` runs the update ([updating.md](updating.md)); `launch` checks approval again, runs `Tools.Check`, reads the head commit, then `spawn` picks

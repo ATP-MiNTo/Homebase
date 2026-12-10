@@ -108,12 +108,15 @@ The PRD has no section for this; it is an addition to the app protocol (`notific
 
 HomeBase calls no outside host. The hub posts to webhooks on `127.0.0.1` at the port of an app
 HomeBase started, with no proxy and no redirects, 5 seconds per call, once per message and try.
-The address never comes from a request.
+The address never comes from a request. The hub makes one more kind of call on the same loopback
+client: `POST` to an app's `open` path when the owner opens it, with the same signature and token
+([open-sign-in.md](open-sign-in.md)).
 
 ## Rules and invariants
 
 - `hub` is the only package besides `auth` and `github` that makes HTTP calls, and only to loopback
-  app ports from `Manager.Receiver`.
+  app ports from `Manager.Receiver` (webhooks) and `Manager.Opener` (`Service.OpenPath`, see
+  [open-sign-in.md](open-sign-in.md)).
 - The hub answers on Host `127.0.0.1:4300` only, refuses any request with `Origin` or
   `Sec-Fetch-Site` (a browser page cannot call it), and needs a valid bearer token. `/hub` is not
   part of `mw.Protected`; the browser chain does not apply to it.

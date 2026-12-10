@@ -146,6 +146,9 @@ HomeBase posts the envelope to your webhook:
 | `X-HomeBase-Timestamp` | Unix seconds of this call. Every try, retry and push of a saved message gets a fresh one, so you can refuse old timestamps |
 | `X-HomeBase-Signature` | `sha256=` and the hex HMAC-SHA256 of `timestamp + "." + body`, keyed with your `HOMEBASE_HUB_TOKEN` |
 
+The same signature scheme signs the call HomeBase makes to an app's `open` path
+([app-protocol.md](app-protocol.md#5-apps-with-their-own-sign-in)).
+
 Verify the signature over the raw bytes before you trust a message: any program on the computer can
 call your webhook port. Reject old timestamps if you like. Answer `2xx` to accept it.
 

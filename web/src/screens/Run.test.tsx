@@ -36,6 +36,24 @@ beforeEach(() => {
       { ...base, folder: 'api', id: 'api', name: 'Api', state: 'stopped' },
       {
         ...base,
+        folder: 'dash',
+        id: 'dash',
+        name: 'Dash',
+        state: 'running',
+        address: 'http://127.0.0.1:4317',
+        opensWithSignIn: true,
+      },
+      {
+        ...base,
+        folder: 'dashstop',
+        id: 'dashstop',
+        name: 'Dashstop',
+        state: 'stopped',
+        opensWithSignIn: true,
+        offerLastGood: true,
+      },
+      {
+        ...base,
         folder: 'bad',
         id: 'bad',
         name: 'Bad',
@@ -107,8 +125,43 @@ describe('running apps', () => {
     expect(calls.some((c) => c.method === 'POST' && c.url === '/api/apps/api/start')).toBe(true);
   });
 
+  it('opens an app with its own sign-in through the HomeBase open route', async () => {
+    renderHome();
+    const dash = (await screen.findByText('Dash')).closest('article')!;
+    const link = within(dash).getByRole('link', { name: 'Open' });
+    expect(link).toHaveAttribute('href', '/api/apps/dash/open');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    const web = screen.getByText('Web').closest('article')!;
+    expect(within(web).getByRole('link', { name: 'Open' })).toHaveAttribute(
+      'href',
+      'http://web.localhost:4300',
+    );
+  });
+
+  it('points the tab opened by Start at the open route for an app with its own sign-in', async () => {
+    const tab = { opener: {}, location: { href: '' }, close: vi.fn() };
+    vi.stubGlobal(
+      'open',
+      vi.fn(() => tab),
+    );
+    const user = userEvent.setup();
+    renderHome();
+    const card = (await screen.findByText('Dashstop')).closest('article')!;
+    await user.click(within(card).getByRole('button', { name: 'Start' }));
+    await vi.waitFor(() => expect(tab.location.href).toBe('/api/apps/dashstop/open'));
+    tab.location.href = '';
+    await user.click(within(card).getByRole('button', { name: 'Run last working version' }));
+    await vi.waitFor(() => expect(tab.location.href).toBe('/api/apps/dashstop/open'));
+    expect(calls.some((c) => c.url === '/api/apps/dashstop/start-last-good')).toBe(true);
+  });
+
   it('runs the last working version after a failed update and shows the update outcome', async () => {
-    list.apps[2] = { ...list.apps[2]!, offerLastGood: true, update: 'fast_forward' };
+    list.apps[list.apps.findIndex((a) => a.id === 'bad')] = {
+      ...list.apps.find((a) => a.id === 'bad')!,
+      offerLastGood: true,
+      update: 'fast_forward',
+    };
     const tab = { opener: {}, location: { href: '' }, close: vi.fn() };
     vi.stubGlobal(
       'open',

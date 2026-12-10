@@ -29,7 +29,8 @@ without a refresh and without polling.
   `remote.origin.url` and strips any user name or token from it. It runs no git when `.git` is
   not a real directory.
 - [server/internal/supervisor/manager.go](../../server/internal/supervisor/manager.go) - the
-  in-memory list (`Manager.Replace`, `Change`, `List`, `Version`), list states and SSE events.
+  in-memory list (the `App` view carries `opensWithSignIn`, true when `homebase.json` has `open`;
+  [open-sign-in.md](open-sign-in.md)) (`Manager.Replace`, `Change`, `List`, `Version`), list states and SSE events.
 - [server/internal/api/handlers_apps.go](../../server/internal/api/handlers_apps.go) -
   `ListApps` with the ETag check, error mapping.
 - [web/src/screens/Home.tsx](../../web/src/screens/Home.tsx),

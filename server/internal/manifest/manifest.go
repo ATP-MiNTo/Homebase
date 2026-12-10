@@ -39,6 +39,7 @@ const (
 	CodeBranch        = "manifest_bad_branch"
 	CodeStart         = "manifest_bad_start"
 	CodeHealth        = "manifest_bad_health"
+	CodeOpen          = "manifest_bad_open"
 	CodeRequires      = "manifest_bad_requires"
 	CodePort          = "manifest_bad_port"
 	CodeNotifications = "manifest_bad_notifications"
@@ -101,6 +102,7 @@ type Manifest struct {
 	Branch   string
 	Start    Start
 	Health   string
+	Open     string        // path HomeBase calls to get a sign-in link; "" when the app has none
 	Requires []Requirement // sorted by tool name
 	Port     int           // 0 when proxied
 
@@ -124,6 +126,7 @@ type raw struct {
 	Branch   *string           `json:"branch"`
 	Start    *rawStart         `json:"start"`
 	Health   *string           `json:"health"`
+	Open     *string           `json:"open"`
 	Requires map[string]string `json:"requires"`
 	Port     *json.RawMessage  `json:"port"`
 
@@ -227,6 +230,12 @@ func validate(r raw) (Manifest, *Error) {
 			return m, &Error{Field: "health", Code: CodeHealth, Message: "must be a path starting with /, without //, at most 256 characters"}
 		}
 		m.Health = *r.Health
+	}
+	if r.Open != nil {
+		if !validPath(*r.Open) {
+			return m, &Error{Field: "open", Code: CodeOpen, Message: "must be a path starting with /, without //, at most 256 characters"}
+		}
+		m.Open = *r.Open
 	}
 
 	for _, tool := range Tools {

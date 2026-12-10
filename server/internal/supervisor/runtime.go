@@ -11,6 +11,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/hubrules"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proc"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/proxyrules"
 )
 
 // viewRuntime adds the run state of an app to its view. The caller holds mu.
@@ -139,6 +140,10 @@ type Route struct {
 	State  gen.AppState
 	Port   int  // the port of a running, approved app; 0 otherwise
 	Direct bool // the app has its own port and is not proxied
+	// Address is where the owner opens the app, without a path (proxyrules.AppAddress).
+	Address string
+	// HasOpen is true when the app's homebase.json has an "open" path.
+	HasOpen bool
 }
 
 // Route looks up app id for the proxy, from memory.
@@ -153,7 +158,8 @@ func (m *Manager) Route(id string) Route {
 	if a.run != nil {
 		man = a.run.man
 	}
-	r := Route{Known: true, Name: man.Name, State: m.view(a, m.idCounts()).State, Direct: man.Port > 0}
+	r := Route{Known: true, Name: man.Name, State: m.view(a, m.idCounts()).State, Direct: man.Port > 0,
+		Address: proxyrules.AppAddress(man.ID, man.Port), HasOpen: man.Open != ""}
 	approved := approval.Approved(m.rows[a.entry.Folder].ApprovedFingerprint, m.fingerprint(a))
 	if approved && a.run != nil && a.run.ready && r.State == gen.Running {
 		r.Port = a.run.port
@@ -205,6 +211,24 @@ func (m *Manager) peer(a *app, counts map[string]int) (hubrules.Peer, bool) {
 		p.Port = a.run.port
 	}
 	return p, true
+}
+
+// Opener says where to call app id's open path: the port of a ready, running, approved app and the
+// path from the manifest of its run. ok is false in every other case, and for an app without an
+// open path. It is built from memory, for the hub.
+func (m *Manager) Opener(id string) (port int, open string, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, err := m.find(id)
+	if err != nil || a.run == nil || !a.run.ready || a.state != gen.Running {
+		return 0, "", false
+	}
+	man := a.run.man
+	if man == nil || man.Open == "" || m.idCounts()[man.ID] > 1 ||
+		!approval.Approved(m.rows[a.entry.Folder].ApprovedFingerprint, m.fingerprint(a)) {
+		return 0, "", false
+	}
+	return a.run.port, man.Open, true
 }
 
 // scanOrphans finds runs of an earlier HomeBase run that are still alive. Runs whose process is

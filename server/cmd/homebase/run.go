@@ -205,6 +205,7 @@ func run(ctx context.Context, o options, e env) error {
 		Apps:          apps,
 		Settings:      conf,
 		GitHub:        gitHubService{signIn, addRepos},
+		Open:          openService{apps, notifier},
 		Notifications: db,
 		Hub:           hubAPI,
 		Proxy:         proxy.New(apps, log),
@@ -267,6 +268,12 @@ var startFakes = func(options, *netguard.Guard) (*fakes, error) { return nil, ni
 type gitHubService struct {
 	*auth.GitHub
 	*github.Service
+}
+
+// openService joins the supervisor's routes and the hub's open call into the API's OpenService.
+type openService struct {
+	*supervisor.Manager
+	*notifyhub.Service
 }
 
 func openPage(url string, o options, e env) {

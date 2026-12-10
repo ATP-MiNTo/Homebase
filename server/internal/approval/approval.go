@@ -20,6 +20,7 @@ type Notifications struct {
 // messages from other apps, who may send them. A change to any of them needs a new approval, so a
 // different folder with the same id and command is not approved. Notifications is last and
 // omitted when nil, so an app without it keeps the fingerprint it had before the field existed.
+// The health and open paths are not part of it: they only choose a path on the app's own port.
 type Input struct {
 	ID            string         `json:"id"`
 	Folder        string         `json:"folder"`

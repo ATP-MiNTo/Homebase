@@ -14,6 +14,7 @@ const valid = `{
   "branch": "main",
   "start": {"unix": ["sh", "scripts/start.sh"], "windows": ["cmd", "/c", "scripts\\start.cmd"]},
   "health": "/health",
+  "open": "/homebase/open",
   "requires": {"pnpm": ">=10", "node": ">=22.12"},
   "port": 4317,
   "notifications": {"accepts": ["task.done", "alert"], "webhook": "/homebase/notify", "from": ["prdashboards"]}
@@ -24,7 +25,7 @@ func TestParseValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.ID != "illusion" || m.Name != "Project Illusion" || m.Branch != "main" || m.Health != "/health" || m.Port != 4317 {
+	if m.ID != "illusion" || m.Name != "Project Illusion" || m.Branch != "main" || m.Health != "/health" || m.Open != "/homebase/open" || m.Port != 4317 {
 		t.Fatalf("%+v", m)
 	}
 	if got := m.Start.For("windows"); len(got) != 3 || got[2] != `scripts\start.cmd` {
@@ -47,7 +48,7 @@ func TestParseDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Health != "/" || m.Port != 0 || m.Requires != nil || m.Notifications != nil {
+	if m.Health != "/" || m.Open != "" || m.Port != 0 || m.Requires != nil || m.Notifications != nil {
 		t.Fatalf("%+v", m)
 	}
 }
@@ -126,6 +127,13 @@ func TestParseErrors(t *testing.T) {
 		{"health relative", base(`"start"`, `"health":"x","start"`), "health", CodeHealth},
 		{"health double", base(`"start"`, `"health":"//evil","start"`), "health", CodeHealth},
 		{"health long", base(`"start"`, `"health":"/`+strings.Repeat("a", 256)+`","start"`), "health", CodeHealth},
+		{"open relative", base(`"start"`, `"open":"x","start"`), "open", CodeOpen},
+		{"open double", base(`"start"`, `"open":"//evil","start"`), "open", CodeOpen},
+		{"open long", base(`"start"`, `"open":"/`+strings.Repeat("a", 256)+`","start"`), "open", CodeOpen},
+		{"open space", base(`"start"`, `"open":"/a b","start"`), "open", CodeOpen},
+		{"open hash", base(`"start"`, `"open":"/a#b","start"`), "open", CodeOpen},
+		{"open empty", base(`"start"`, `"open":"","start"`), "open", CodeOpen},
+		{"open number", base(`"start"`, `"open":5,"start"`), "open", CodeType},
 		{"requires bad", base(`"start"`, `"requires":{"node":"22"},"start"`), "requires.node", CodeRequires},
 		{"requires parts", base(`"start"`, `"requires":{"node":">=1.2.3.4"},"start"`), "requires.node", CodeRequires},
 		{"requires unknown", base(`"start"`, `"requires":{"python":">=3"},"start"`), "requires.python", CodeRequires},

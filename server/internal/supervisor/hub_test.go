@@ -3,11 +3,14 @@ package supervisor
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/hubrules"
@@ -247,4 +250,94 @@ func eventually(t *testing.T, ok func() bool) {
 		sleep10()
 	}
 	t.Fatal("timed out")
+}
+
+// setOpen gives app id an open path in its manifest, as homebase.json would.
+func (r *rig) setOpen(id, open string) {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	r.m.apps[id].entry.Manifest.Open = open
+}
+
+func TestOpener(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.Tokens = &issuer{} })
+	r.add(t, "dash", 0, "--open-path", "/homebase/open")
+	r.add(t, "plain", 0)
+	r.add(t, "slow", 0, "--delay", "2s")
+	r.setOpen("dash", "/homebase/open")
+	r.setOpen("slow", "/homebase/open")
+	ctx := context.Background()
+
+	// The view says which apps have an open path; the route carries it for the page's open route.
+	if !*r.app("dash").OpensWithSignIn || *r.app("plain").OpensWithSignIn {
+		t.Fatal("view: opensWithSignIn")
+	}
+	if rt := r.m.Route("dash"); !rt.HasOpen || rt.Address != "http://dash.localhost:4300" || r.m.Route("plain").HasOpen {
+		t.Fatalf("route %+v", rt)
+	}
+
+	// Not running: nothing to call.
+	if _, _, ok := r.m.Opener("dash"); ok {
+		t.Fatal("stopped app has an opener")
+	}
+	if _, _, ok := r.m.Opener("ghost"); ok {
+		t.Fatal("unknown app has an opener")
+	}
+
+	// Started but not ready.
+	if err := r.m.Start(ctx, "slow"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := r.m.Opener("slow"); ok {
+		t.Fatalf("app in state %s has an opener", r.app("slow").State)
+	}
+
+	// Running with and without an open path.
+	for _, id := range []string{"dash", "plain"} {
+		if err := r.m.Start(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		r.wait(t, id, gen.Running)
+	}
+	port, open, ok := r.m.Opener("dash")
+	if !ok || open != "/homebase/open" || port != r.m.Route("dash").Port || port == 0 {
+		t.Fatalf("opener %d %q %v", port, open, ok)
+	}
+	if _, _, ok := r.m.Opener("plain"); ok {
+		t.Fatal("app without an open path has an opener")
+	}
+
+	// The test app takes the signed call.
+	body := []byte("{}")
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	call := func(sig string) (int, string) {
+		req, _ := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+itoa(port)+open, bytes.NewReader(body))
+		req.Header.Set("X-HomeBase-Timestamp", ts)
+		req.Header.Set("X-HomeBase-Signature", sig)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, _ := call("sha256=00"); code != http.StatusUnauthorized {
+		t.Fatalf("bad signature: %d", code)
+	}
+	if code, got := call(hubrules.Signature("token-dash", ts, body)); code != http.StatusOK || got != `{"path":"/signed-in#t=abc"}` {
+		t.Fatalf("good signature: %d %s", code, got)
+	}
+	ts = strconv.FormatInt(time.Now().Add(-time.Hour).Unix(), 10)
+	if code, _ := call(hubrules.Signature("token-dash", ts, body)); code != http.StatusUnauthorized {
+		t.Fatalf("stale timestamp: %d", code)
+	}
+
+	// The approval ends: no call.
+	if err := r.m.ForgetApproval(ctx, "dash"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := r.m.Opener("dash"); ok {
+		t.Fatal("an app that is no longer approved has an opener")
+	}
 }

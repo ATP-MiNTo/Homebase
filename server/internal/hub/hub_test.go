@@ -25,9 +25,22 @@ import (
 
 var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
 
+type opener struct {
+	port int
+	open string
+}
+
 type fakeApps struct {
-	mu    sync.Mutex
-	peers map[string]hubrules.Peer
+	mu      sync.Mutex
+	peers   map[string]hubrules.Peer
+	openers map[string]opener
+}
+
+func (f *fakeApps) Opener(id string) (int, string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	o, ok := f.openers[id]
+	return o.port, o.open, ok
 }
 
 func (f *fakeApps) Receivers() []hubrules.Peer {
@@ -168,7 +181,7 @@ func newRig(t *testing.T) *rig {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	r := &rig{db: db, clock: clock, tokens: hub.NewTokens(&testutil.Rand{}), events: &recorder{},
-		apps: &fakeApps{peers: map[string]hubrules.Peer{}}}
+		apps: &fakeApps{peers: map[string]hubrules.Peer{}, openers: map[string]opener{}}}
 	r.svc = hub.New(hub.Config{Store: db, Apps: r.apps, Tokens: r.tokens, Publisher: r.events, Log: discard, Clock: clock.Now,
 		Rand: &testutil.Rand{}, Timeout: 2 * time.Second,
 		Sleep: func(ctx context.Context, d time.Duration) bool {

@@ -99,7 +99,8 @@ HomeBase never stashes, resets, discards changes, switches branches or force-upd
 - Start output is shown live in the app's log panel and kept for the last run.
 - The app counts as up when a `GET` of its health path on `127.0.0.1:<port>` answers with a status
   below 500. HomeBase waits up to 10 minutes for the first build, then marks the start as failed.
-- When up, HomeBase opens the app's address in a new tab.
+- When up, HomeBase opens the app's address in a new tab. An app with its own one-time sign-in link
+  can list an `open` path in `homebase.json`; HomeBase then opens the sign-in link it answers.
 - Several apps can run at once. Each has Start, Stop, Restart, Open and Logs.
 - Stop ends the app's whole process tree, on Windows too.
 - If an app exits on its own, it is marked stopped with its exit code and last log lines.

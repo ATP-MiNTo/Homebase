@@ -458,6 +458,7 @@ export interface components {
             port?: number;
             direct?: boolean;
             health?: string;
+            opensWithSignIn?: boolean;
             command?: string[];
             fingerprint?: string;
             approvalChanged?: boolean;

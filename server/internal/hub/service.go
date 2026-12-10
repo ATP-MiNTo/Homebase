@@ -43,6 +43,9 @@ type Store interface {
 type Apps interface {
 	Receivers() []hubrules.Peer
 	Receiver(id string) (hubrules.Peer, bool)
+	// Opener returns the port and open path of app id; ok only when it is approved, ready and
+	// running and declared an open path.
+	Opener(id string) (port int, open string, ok bool)
 }
 
 // Publisher sends SSE events.

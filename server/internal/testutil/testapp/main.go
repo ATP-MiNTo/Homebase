@@ -27,6 +27,7 @@ func main() {
 	failIf := flag.String("fail-if-file", "", "exit with code 4 when this file exists in the working directory")
 	hubRecord := flag.String("hub-record", "", "append the body of each signed POST to --hub-webhook to this file")
 	hubWebhook := flag.String("hub-webhook", "/homebase/notify", "path that takes hub messages when --hub-record is set")
+	openPath := flag.String("open-path", "", "serve POST on this path: the signed open call of an app with its own sign-in")
 	flag.Parse()
 
 	fmt.Println("testapp starting")
@@ -80,6 +81,9 @@ func main() {
 	if *hubRecord != "" {
 		mux.HandleFunc("POST "+*hubWebhook, hubHandler(*hubRecord, os.Getenv("HOMEBASE_HUB_TOKEN")))
 	}
+	if *openPath != "" {
+		mux.HandleFunc("POST "+*openPath, openHandler(os.Getenv("HOMEBASE_HUB_TOKEN"), time.Now))
+	}
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	_ = srv.Serve(ln)
 }
@@ -109,5 +113,34 @@ func hubHandler(file, token string) http.HandlerFunc {
 		_, _ = f.Write(append(body, '\n'))
 		_ = f.Close()
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// openMaxAge is how far the timestamp of an open call may be from now.
+const openMaxAge = 5 * time.Minute
+
+// openHandler answers the open call of HomeBase: it checks the signature with the app's own token
+// and that the timestamp is fresh, then answers 200 with a sign-in path. Anything else is 401.
+func openHandler(token string, now func() time.Time) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, "read", http.StatusBadRequest)
+			return
+		}
+		ts := r.Header.Get("X-HomeBase-Timestamp")
+		sec, err := strconv.ParseInt(ts, 10, 64)
+		age := now().Sub(time.Unix(sec, 0))
+		mac := hmac.New(sha256.New, []byte(token))
+		mac.Write([]byte(ts + "."))
+		mac.Write(body)
+		want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+		if token == "" || err != nil || age > openMaxAge || age < -openMaxAge ||
+			!hmac.Equal([]byte(want), []byte(r.Header.Get("X-HomeBase-Signature"))) {
+			http.Error(w, "bad signature", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"path":"/signed-in#t=abc"}`)
 	}
 }

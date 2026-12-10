@@ -246,6 +246,25 @@ func RetryDelay(attempt int) (time.Duration, bool) {
 	return RetryDelays[attempt-1], true
 }
 
+// MaxOpenPathBytes is the longest sign-in path an app may answer to its open call.
+const MaxOpenPathBytes = 2048
+
+// ValidOpenPath reports whether p is acceptable as the path an app answers to its open call: it
+// starts with exactly one "/", is at most MaxOpenPathBytes long and has no control character,
+// space or backslash. It may hold "?" and "#". HomeBase puts the path after an address it chose
+// itself, so a path can never name another host.
+func ValidOpenPath(p string) bool {
+	if len(p) == 0 || len(p) > MaxOpenPathBytes || p[0] != '/' || (len(p) > 1 && p[1] == '/') {
+		return false
+	}
+	for _, r := range p {
+		if unicode.IsControl(r) || unicode.IsSpace(r) || r == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
 // Signature is the value of X-HomeBase-Signature: sha256= and the hex HMAC-SHA256, keyed with the
 // receiver's own token, of the timestamp, a dot and the exact body.
 func Signature(token, timestamp string, body []byte) string {

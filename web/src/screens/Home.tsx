@@ -16,7 +16,7 @@ import { AddFromGitHub } from './AddFromGitHub';
 import { AppCard, type AppActions } from './AppCard';
 import { AppDrawer } from './AppDrawer';
 import { ApprovalDialog } from './ApprovalDialog';
-import { groupOf, isActive, proxyAddress, type Group } from './appStatus';
+import { groupOf, isActive, openRoute, proxyAddress, type Group } from './appStatus';
 import { NotificationsDrawer } from './NotificationsDrawer';
 import { QuitDialog } from './QuitDialog';
 import { SettingsDrawer } from './SettingsDrawer';
@@ -85,7 +85,10 @@ export function Home({ version, notice, noticeFailed }: HomeProps) {
     if (!a.id) return;
     const tab = pendingTab();
     const id = a.id;
-    mutate(id, { onSuccess: () => tab.go(proxyAddress(id)), onError: tab.close });
+    // An app with its own sign-in link opens through HomeBase's open route, which shows "Starting"
+    // until the app is up and then redirects to the link.
+    const url = a.opensWithSignIn ? openRoute(id) : proxyAddress(id);
+    mutate(id, { onSuccess: () => tab.go(url), onError: tab.close });
   };
 
   const actions: AppActions = {

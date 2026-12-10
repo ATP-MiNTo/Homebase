@@ -7,6 +7,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/auth"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/github"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/supervisor"
 )
 
 // Apps is the app list and lifecycle (registry and supervisor). Errors are the sentinels of
@@ -55,4 +56,14 @@ type GitHubService interface {
 // NotificationLog is the delivery log of the messages between apps, newest first.
 type NotificationLog interface {
 	ListNotifications(ctx context.Context, limit int) ([]store.Notification, error)
+}
+
+// OpenService sends the owner to an app, signed in when the app has its own sign-in link
+// (docs/features/open-sign-in.md). Route is the supervisor's, from memory; OpenPath is the hub's
+// call to the app's open path.
+type OpenService interface {
+	Route(id string) supervisor.Route
+	// OpenPath returns the sign-in path the app answers. It is a secret: it is used for the
+	// redirect and nothing else. It logs its own failures.
+	OpenPath(ctx context.Context, id string) (string, error)
 }
