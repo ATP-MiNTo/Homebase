@@ -207,7 +207,7 @@ detached head, head commit, the stored rollback commit, ahead count, behind coun
 
 | Situation | Outcome |
 |---|---|
-| Fetch failed | `skip: offline` or `skip: no_access` |
+| Fetch failed | `skip: offline` (network), `skip: no_access`, `skip: blocked` (SSH origin refused by HomeBase's hardened fetch) or `skip: fetch_failed` (any other git failure) |
 | Local changes | `skip: local_changes` |
 | Detached at the stored rollback commit, tree clean | `return_to_branch`, then fast-forward |
 | Detached elsewhere, or on another branch | `skip: other_branch` |

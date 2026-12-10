@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1] - 2026-12-10
+
+- The app card now shows the real reason an update was skipped after a failed fetch: "offline"
+  only for network failures, a new message when the repository's git config blocks fetching its
+  SSH remote (use an https remote), and another when git failed for any other reason. The SSH
+  block itself is unchanged.
+
 ## [0.9.0] - 2026-12-10
 
 - Apps that sign you in with their own one-time link can now be opened from HomeBase. An app adds

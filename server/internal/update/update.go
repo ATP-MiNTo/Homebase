@@ -9,6 +9,8 @@ const (
 	FetchOK FetchResult = iota
 	FetchOffline
 	FetchNoAccess
+	FetchBlocked // HomeBase's own hardening refused the remote (an SSH origin in a repository with an unlisted config key)
+	FetchFailed  // git failed for a reason that is not the network and not access
 )
 
 // State is the git state read after the fetch.
@@ -32,6 +34,8 @@ const (
 	ReturnToBranch  Outcome = "return_to_branch"
 	SkipOffline     Outcome = "skip_offline"
 	SkipNoAccess    Outcome = "skip_no_access"
+	SkipBlocked     Outcome = "skip_blocked"
+	SkipFetchFailed Outcome = "skip_fetch_failed"
 	SkipLocal       Outcome = "skip_local_changes"
 	SkipOtherBranch Outcome = "skip_other_branch"
 	SkipDiverged    Outcome = "skip_diverged"
@@ -40,7 +44,7 @@ const (
 // Skipped reports whether o leaves the clone as it is.
 func (o Outcome) Skipped() bool {
 	switch o {
-	case SkipOffline, SkipNoAccess, SkipLocal, SkipOtherBranch, SkipDiverged:
+	case SkipOffline, SkipNoAccess, SkipBlocked, SkipFetchFailed, SkipLocal, SkipOtherBranch, SkipDiverged:
 		return true
 	}
 	return false
@@ -53,6 +57,10 @@ func (o Outcome) Reason() string {
 		return "Update skipped: the origin could not be reached."
 	case SkipNoAccess:
 		return "Update skipped: no access to the origin."
+	case SkipBlocked:
+		return "Update skipped: the repository's git config blocks fetching its SSH remote; use an https remote."
+	case SkipFetchFailed:
+		return "Update skipped: git fetch failed; the HomeBase log has git's message."
 	case SkipLocal:
 		return "Update skipped: the folder has local changes."
 	case SkipOtherBranch:
@@ -77,6 +85,10 @@ func Decide(s State) Outcome {
 		return SkipOffline
 	case FetchNoAccess:
 		return SkipNoAccess
+	case FetchBlocked:
+		return SkipBlocked
+	case FetchFailed:
+		return SkipFetchFailed
 	}
 	if !s.Clean {
 		return SkipLocal

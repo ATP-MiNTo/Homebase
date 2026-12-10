@@ -12,6 +12,8 @@ func TestDecide(t *testing.T) {
 	}{
 		{"offline", with(func(s *State) { s.Fetch = FetchOffline }), SkipOffline},
 		{"no access", with(func(s *State) { s.Fetch = FetchNoAccess }), SkipNoAccess},
+		{"blocked", with(func(s *State) { s.Fetch = FetchBlocked; s.Clean = false }), SkipBlocked},
+		{"fetch failed", with(func(s *State) { s.Fetch = FetchFailed; s.Behind = 1 }), SkipFetchFailed},
 		{"dirty", with(func(s *State) { s.Clean = false; s.Behind = 2 }), SkipLocal},
 		{"dirty rollback", with(func(s *State) { s.Clean = false; s.Branch = ""; s.RollbackCommit = "a" }), SkipLocal},
 		{"rollback", with(func(s *State) { s.Branch = ""; s.RollbackCommit = "a" }), ReturnToBranch},
@@ -31,7 +33,7 @@ func TestDecide(t *testing.T) {
 }
 
 func TestOutcomeText(t *testing.T) {
-	all := []Outcome{UpToDate, FastForward, ReturnToBranch, SkipOffline, SkipNoAccess, SkipLocal, SkipOtherBranch, SkipDiverged}
+	all := []Outcome{UpToDate, FastForward, ReturnToBranch, SkipOffline, SkipNoAccess, SkipBlocked, SkipFetchFailed, SkipLocal, SkipOtherBranch, SkipDiverged}
 	skips := 0
 	for _, o := range all {
 		if o.Reason() == "" {
@@ -41,7 +43,7 @@ func TestOutcomeText(t *testing.T) {
 			skips++
 		}
 	}
-	if skips != 5 || Outcome("x").Reason() != "" || Outcome("x").Skipped() {
+	if skips != 7 || Outcome("x").Reason() != "" || Outcome("x").Skipped() {
 		t.Fatal("skip set")
 	}
 }

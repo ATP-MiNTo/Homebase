@@ -87,7 +87,7 @@ Runs every time I click an app to start it.
 1. `git fetch` the branch named in `homebase.json`.
 2. If the working tree is clean, the current branch is that branch, and the update is a fast-forward,
    fast-forward to it.
-3. Otherwise skip the update, show why (local changes, other branch, diverged, offline, no access)
+3. Otherwise skip the update, show why (local changes, other branch, diverged, offline, no access, SSH remote blocked by the repo's git config, git fetch failed)
    and start the version already there.
 
 HomeBase never stashes, resets, discards changes, switches branches or force-updates.

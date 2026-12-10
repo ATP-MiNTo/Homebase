@@ -107,7 +107,10 @@ The page posts GitHub's `error` with the state, so a cancelled sign-in still spe
   `user.email`, `pull.rebase`, `pull.ff`, `init.defaultbranch`, `remote.<n>.url|fetch|pushurl` and
   `branch.<n>.remote|merge|rebase`. Any other key (`url.*.insteadOf`, `http.*`, `protocol.*`,
   `include.*`, `credential.*`, `core.sshCommand`, `remote.*.proxy|uploadpack`, `submodule.*`)
-  runs the fetch hardened and without the token, and logs a warning naming the key, never a value.
+  runs the fetch hardened and without the token, and logs a warning naming the key, never a value. Hardened git sets `protocol.ssh.allow=never`, so
+  when the origin is not https, `Fetch` does not run git: it returns the blocked outcome
+  (`skip_blocked`, the card says the repo's git config blocks its SSH remote and to use an https
+  remote) and the warning says the fetch was skipped.
   Key names are compared with the section and the last name in lower case and the remote name as
   written, so `remote.ORIGIN.url` is another remote, not origin. `Origin` (discovery) treats
   several `remote.origin.url` values as no origin.
@@ -137,7 +140,7 @@ The page posts GitHub's `error` with the state, so a cancelled sign-in still spe
   `git clone` with progress, no token off GitHub. `tokenallow_test.go`: the allowlist table, and a
   real-git fetch in a repository with `url.ext::...insteadOf` that runs nothing and warns, a fetch
   that uses the checked URL despite a `.git/remotes/origin` file, no git in a folder whose `.git`
-  is a file, and no fsmonitor or hook run by any gitops command.
+  is a file, an SSH origin with an unlisted key that is blocked without a fetch, and no fsmonitor or hook run by any gitops command.
 - [server/internal/api/github_test.go](../../server/internal/api/github_test.go) - endpoints,
   error codes and the callback's shape checks.
 - [web/src/screens/GitHub.test.tsx](../../web/src/screens/GitHub.test.tsx) - Settings section,

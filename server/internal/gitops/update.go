@@ -17,18 +17,35 @@ var noAccess = []string{
 	"the requested url returned error: 401", "access denied", "host key verification failed",
 }
 
-// classifyFetch maps a failed fetch to offline or no access.
+// network are stderr fragments of a fetch that failed to reach the origin.
+var network = []string{
+	"could not resolve host", "could not resolve hostname", "failed to connect", "connection timed out",
+	"connection refused", "network is unreachable", "operation timed out", "timed out after",
+	"connection reset", "temporary failure in name resolution",
+}
+
+// classifyFetch maps a failed fetch to no access, blocked, offline or failed. Offline only when
+// git or the timeout says the network failed; any other failure is FetchFailed.
 func classifyFetch(err error) update.FetchResult {
+	msg := strings.ToLower(err.Error())
 	var ge *Error
 	if errors.As(err, &ge) {
-		msg := strings.ToLower(ge.Stderr)
+		msg = strings.ToLower(ge.Stderr + "\n" + ge.Err.Error())
 		for _, s := range noAccess {
 			if strings.Contains(msg, s) {
 				return update.FetchNoAccess
 			}
 		}
 	}
-	return update.FetchOffline
+	if strings.Contains(msg, "transport '") && strings.Contains(msg, "' not allowed") {
+		return update.FetchBlocked
+	}
+	for _, s := range network {
+		if strings.Contains(msg, s) {
+			return update.FetchOffline
+		}
+	}
+	return update.FetchFailed
 }
 
 // Fetch runs `git fetch --no-tags -- <origin URL> +refs/heads/<branch>:refs/remotes/origin/<branch>`.
@@ -45,7 +62,7 @@ func (g *Git) Fetch(ctx context.Context, dir, branch string) (update.FetchResult
 	}
 	list, err := g.run(ctx, runOpts{dir: dir, timeout: LocalTimeout}, "config", "--local", "--list", "-z", "--includes")
 	if err != nil {
-		return update.FetchOffline, err
+		return update.FetchFailed, err
 	}
 	origin, ok, bad := tokenAllowed(list)
 	if origin == "" {
@@ -55,8 +72,16 @@ func (g *Git) Fetch(ctx context.Context, dir, branch string) (update.FetchResult
 	switch {
 	case !ok:
 		o.harden = true
+		blocked := !strings.HasPrefix(strings.ToLower(origin), "https://")
 		if g.Warn != nil {
-			g.Warn("fetch without the GitHub token: the repository config has a key that could redirect it", "key", bad)
+			msg := "fetch without the GitHub token: the repository config has a key that could redirect it"
+			if blocked {
+				msg = "fetch skipped: the origin is not https and the repository config has a key that could redirect it"
+			}
+			g.Warn(msg, "key", bad)
+		}
+		if blocked {
+			return update.FetchBlocked, errors.New("fetch skipped: hardened git does not allow a non-https remote")
 		}
 	case IsGitHubHTTPS(origin):
 		o.withAuth = true
