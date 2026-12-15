@@ -1,6 +1,6 @@
 # Updating and rollback
 
-Status: Built. PRD: [5.5](../PRD.md#55-updating), [5.7](../PRD.md#57-rollback). Spec: [7.1 to 7.4](../TECH_SPEC.md#7-git). Related: [running.md](running.md), [approval.md](approval.md), [discovery.md](discovery.md).
+Status: Built. PRD: [5.5](../PRD.md#55-updating), [5.7](../PRD.md#57-rollback). Spec: [7.1 to 7.4](../TECH_SPEC.md#7-git). Related: [running.md](running.md), [desktop-apps.md](desktop-apps.md), [approval.md](approval.md), [discovery.md](discovery.md).
 
 ## Purpose
 
@@ -20,7 +20,8 @@ commands to read state, not four.
 - `apps.last_good_commit` - the commit of the last run that reached `running`.
 - `apps.rollback_commit` - the commit "Run last working version" checked out; cleared when the
   folder returns to its branch.
-- `runs.update` - the outcome of the update before that run.
+- `runs.update` - the outcome of the update before that run. A desktop run stores `desktop_app`:
+  it has no update step ([desktop-apps.md](desktop-apps.md)).
 - API: `App.update` (`UpdateOutcome`) and `App.offerLastGood` in the app list;
   `POST /api/apps/{id}/start-last-good` answers 202, or 409 `no_last_good` or `local_changes`.
 
@@ -70,6 +71,11 @@ commands to read state, not four.
    `rollback_commit` and starts with outcome `rollback`.
 7. The next Start with a clean tree finds the folder detached at `rollback_commit` and takes
    `return_to_branch`.
+
+A desktop run skips all of this: `launch` never calls `prepare`, so there is no fetch, no fast-forward,
+no return to the branch and no rollback, and `App.update` is `desktop_app` ("Desktop app, updates
+itself"). It is not an update skip and does not offer "Run last working version". "Run last working
+version" is always a source run, even when a desktop build is installed.
 
 ## Outside calls
 

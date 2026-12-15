@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,7 @@ func main() {
 	flag.Parse()
 
 	fmt.Println("testapp starting")
+	fmt.Println("args=" + strings.Join(os.Args[1:], " "))
 	fmt.Fprintln(os.Stderr, "testapp stderr line")
 	if os.Getenv("HOMEBASE_GIT_TOKEN") != "" {
 		fmt.Println("LEAK: token in environment")

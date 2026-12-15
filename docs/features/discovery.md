@@ -1,6 +1,6 @@
 # Apps folder and discovery
 
-Status: Built. PRD: [5.1](../PRD.md#51-apps-folder-and-discovery). Spec: [5](../TECH_SPEC.md#5-apps-folder-and-manifest). Related: [approval.md](approval.md), [settings.md](settings.md), [storage.md](storage.md), [notifications.md](notifications.md).
+Status: Built. PRD: [5.1](../PRD.md#51-apps-folder-and-discovery). Spec: [5](../TECH_SPEC.md#5-apps-folder-and-manifest). Related: [approval.md](approval.md), [desktop-apps.md](desktop-apps.md), [settings.md](settings.md), [storage.md](storage.md), [notifications.md](notifications.md).
 
 ## Purpose
 
@@ -48,6 +48,8 @@ without a refresh and without polling.
 3. A file system event in the apps folder, or for `homebase.json` or `.git` in an app root, starts
    a 1 s timer for that folder. When it fires, `refresh` reads the folder once and calls
    `Manager.Change`, which publishes `apps`.
+   Both look once for the installed desktop build of an app that names one for this OS
+   ([desktop-apps.md](desktop-apps.md)); the list never does.
 4. The page's `useLiveEvents` invalidates the list on `apps` when its version is newer;
    `etagCache` refetches with `If-None-Match`. `app-status` with the next version patches the
    cached list in place.

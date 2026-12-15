@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0] - 2026-12-15
+
+- HomeBase can start an installed desktop build of an app instead of its start command. A new
+  optional `desktop` block in `homebase.json` names the program per OS: `windows` under
+  `%LOCALAPPDATA%\Programs\` or `%ProgramFiles%\`, `macos` as an app bundle under `/Applications`
+  or `~/Applications`. When the block names a program for this OS and the file is installed, Start
+  runs it with `--port N`: no git update, no tool check, no browser tab. Otherwise Start runs the
+  start command as before. The clone stays the app's home.
+- The desktop path is part of the approval and is shown in the review dialog. An app without it keeps
+  its fingerprint and its approval.
+- The app list gains `runMode` and `desktopAvailable`. A running desktop app shows "Running in its
+  own window" and keeps Open, and its update line reads "Desktop app, updates itself".
+- An older HomeBase refuses a `homebase.json` with the `desktop` block.
+
 ## [0.9.2] - 2026-12-10
 
 - A README was added at the repository root. It covers requirements, starting HomeBase on Windows,

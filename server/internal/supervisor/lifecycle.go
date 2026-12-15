@@ -41,6 +41,7 @@ type run struct {
 	// man is the manifest that started this run. The folder's entry may change while it runs
 	// (even to an invalid one), so everything about the run uses this one.
 	man      *manifest.Manifest
+	mode     runMode
 	id       int64
 	proc     *proc.Process
 	port     int
@@ -103,7 +104,10 @@ func (m *Manager) begin(id string, opt startOptions) error {
 	a.run = &run{man: a.entry.Manifest, cancel: cancel, done: make(chan struct{})}
 	a.state = gen.Building
 	a.message, a.exitCode, a.lastLines, a.update = "", nil, nil, ""
-	if !opt.noUpdate {
+	// A desktop build never updates through git, so it never shows "Updating". launch looks at
+	// the file again and corrects the state when the build appeared or went away since the scan.
+	desktop := chooseMode(a.entry.Manifest.Desktop.For(m.cfg.GOOS) != "", a.desktopOK, opt.lastGood) == modeDesktop
+	if !opt.noUpdate && !desktop {
 		a.state = gen.Updating
 	}
 	m.bump(events.AppStatus, a)
@@ -155,7 +159,27 @@ func (m *Manager) launch(ctx context.Context, a *app, opt startOptions) {
 	m.mu.Lock()
 	dir := filepath.Join(m.appsDir, a.entry.Folder)
 	folder := a.entry.Folder
+	started := a.run.man
 	m.mu.Unlock()
+
+	// One look at the installed file per Start click, outside the lock.
+	var program string
+	declared := started.Desktop.For(m.cfg.GOOS) != ""
+	if declared && !opt.lastGood {
+		var err error
+		if program, err = resolveDesktop(m.cfg.Desktop, m.cfg.GOOS, started.Desktop.For(m.cfg.GOOS)); err != nil {
+			m.cfg.Log.Info("desktop build not used", "folder", folder, "err", err)
+		}
+	}
+	found := program != ""
+	if declared {
+		m.setDesktopOK(a, found)
+	}
+	if chooseMode(declared, found, opt.lastGood) == modeDesktop {
+		m.launchDesktop(ctx, a, dir, folder, program)
+		return
+	}
+	m.markSource(a, opt)
 
 	outcome, err := m.prepare(ctx, a, dir, opt)
 	if err != nil {
@@ -195,7 +219,63 @@ func (m *Manager) launch(ctx context.Context, a *app, opt startOptions) {
 	if err != nil {
 		m.cfg.Log.Warn("read head commit", "folder", folder, "err", err)
 	}
-	m.spawn(ctx, a, man, command, dir, commit, string(outcome), true)
+	m.spawn(ctx, a, man, command, dir, commit, string(outcome), modeSource, true)
+}
+
+// setDesktopOK stores whether the desktop build was found and tells the page when that changed.
+func (m *Manager) setDesktopOK(a *app, found bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if a.desktopOK != found {
+		a.desktopOK = found
+		m.bump(events.AppStatus, a)
+	}
+}
+
+// markSource records that this run starts from the clone. When the scan said a desktop build
+// existed, begin skipped "Updating", so the state is corrected here.
+func (m *Manager) markSource(a *app, opt startOptions) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	changed := a.lastMode != modeSource
+	a.run.mode, a.lastMode = modeSource, modeSource
+	if !opt.noUpdate && a.state == gen.Building {
+		a.state, changed = gen.Updating, true
+	}
+	if changed {
+		m.bump(events.AppStatus, a)
+	}
+}
+
+// launchDesktop starts the installed desktop build at program. There is no git update, rollback
+// or tool check: the program updates itself and the clone is only the app's home. Approval is
+// checked again, as for a source run.
+func (m *Manager) launchDesktop(ctx context.Context, a *app, dir, folder, program string) {
+	m.mu.Lock()
+	man := a.entry.Manifest
+	// The fingerprint covers the desktop path, so a changed path is unapproved; the comparison
+	// with the path that was resolved keeps the program and the approval the same file.
+	approved := man != nil && approval.Approved(m.rows[folder].ApprovedFingerprint, m.fingerprint(a)) &&
+		m.idCounts()[man.ID] == 1 && man.Desktop.For(m.cfg.GOOS) == a.run.man.Desktop.For(m.cfg.GOOS)
+	if ctx.Err() != nil {
+		m.mu.Unlock()
+		m.fail(a, "")
+		return
+	}
+	a.state = gen.Building
+	a.update = gen.DesktopApp
+	a.run.mode, a.lastMode = modeDesktop, modeDesktop
+	m.bump(events.AppStatus, a)
+	m.mu.Unlock()
+	if man == nil {
+		m.fail(a, "homebase.json became invalid before the desktop app started")
+		return
+	}
+	if !approved {
+		m.fail(a, "homebase.json changed. Review and approve it again.")
+		return
+	}
+	m.spawn(ctx, a, man, []string{program}, dir, "", string(gen.DesktopApp), modeDesktop, true)
 }
 
 // prepare brings the clone up to date before a start (TECH_SPEC 7.3), or checks out the last
@@ -377,7 +457,7 @@ func appEnv(base []string, url, hubToken string) []string {
 
 // spawn starts the process and watches it. retry allows one new port when a proxied app loses
 // its port to another program before it is ready.
-func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, command []string, dir, commit, outcome string, retry bool) {
+func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, command []string, dir, commit, outcome string, mode runMode, retry bool) {
 	port, err := pickPort(man)
 	if err != nil {
 		m.fail(a, err.Error())
@@ -387,7 +467,12 @@ func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, com
 	logs.reset()
 	sink := func() *lineSink { return &lineSink{emit: logs.add} }
 	stdout, stderr := sink(), sink()
-	args := append(append([]string{}, command[1:]...), "--port", strconv.Itoa(port), "--no-browser")
+	// A desktop build gets exactly --port N: it opens its own window, and the manifest's start
+	// arguments belong to the start command.
+	args := append(append([]string{}, command[1:]...), "--port", strconv.Itoa(port))
+	if mode == modeSource {
+		args = append(args, "--no-browser")
+	}
 	hubToken := ""
 	if m.cfg.Tokens != nil {
 		hubToken = m.cfg.Tokens.Issue(man.ID)
@@ -434,7 +519,7 @@ func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, com
 	logs.add(logLine(exitText(code)))
 	logs.close()
 	m.finish(a, r, code, retry && man.Port == 0, func() {
-		m.spawn(ctx, a, man, command, dir, commit, outcome, false)
+		m.spawn(ctx, a, man, command, dir, commit, outcome, mode, false)
 	})
 }
 
@@ -566,9 +651,11 @@ func (m *Manager) ready(a *app, r *run) {
 	r.ready = true
 	a.state = gen.Running
 	folder := a.entry.Folder
-	row := m.rows[folder]
-	row.LastGoodCommit = r.commit
-	m.rows[folder] = row
+	if r.commit != "" {
+		row := m.rows[folder]
+		row.LastGoodCommit = r.commit
+		m.rows[folder] = row
+	}
 	observer := m.observer
 	m.bump(events.AppStatus, a)
 	m.mu.Unlock()

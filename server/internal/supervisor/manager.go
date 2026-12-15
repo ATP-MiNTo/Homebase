@@ -120,6 +120,9 @@ type Config struct {
 	Reload Reloader
 	// DataDir holds logs/<id>/last.log.
 	DataDir string
+	// Desktop is what the desktop build resolver reads from the machine; the zero value reads the
+	// real environment.
+	Desktop DesktopEnv
 
 	HealthInterval, HealthTimeout, HealthLimit, StopGrace time.Duration
 }
@@ -153,6 +156,11 @@ type app struct {
 	lastLines []string
 	update    gen.UpdateOutcome
 	lastRun   string // commit of the last run
+
+	// desktopOK: the desktop build named in the manifest for this OS was found at the last scan,
+	// folder change or Start. Kept here so the list never touches the file system.
+	desktopOK bool
+	lastMode  runMode // mode of the current or last run, "" before the first start
 }
 
 // New loads the stored apps once and returns the manager.
@@ -196,6 +204,7 @@ func (m *Manager) SetObserver(o Observer) {
 
 // Replace implements registry.Listener: the full list after a scan.
 func (m *Manager) Replace(dir string, entries []registry.Entry) {
+	desktop := m.probeEntries(entries)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.appsDir = dir
@@ -206,6 +215,7 @@ func (m *Manager) Replace(dir string, entries []registry.Entry) {
 			a = &app{state: gen.Stopped}
 		}
 		a.entry = e
+		a.desktopOK = desktop[e.Folder]
 		next[e.Folder] = a
 	}
 	// A running app whose folder went away stays listed until it stops.
@@ -221,6 +231,10 @@ func (m *Manager) Replace(dir string, entries []registry.Entry) {
 
 // Change implements registry.Listener: one folder appeared, changed or went away.
 func (m *Manager) Change(e registry.Entry, present bool) {
+	desktop := false
+	if present {
+		desktop = m.probeEntries([]registry.Entry{e})[e.Folder]
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !present {
@@ -236,8 +250,21 @@ func (m *Manager) Change(e registry.Entry, present bool) {
 		m.apps[e.Folder] = a
 	}
 	a.entry = e
+	a.desktopOK = desktop
 	m.recordSeen([]registry.Entry{e})
 	m.bump(events.Apps, nil)
+}
+
+// probeEntries looks for the desktop build of each entry that names one for this OS. It does file
+// system work, so it runs before the lock is taken, once per scan or folder change.
+func (m *Manager) probeEntries(entries []registry.Entry) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range entries {
+		if e.Manifest != nil && e.Manifest.Desktop.For(m.cfg.GOOS) != "" {
+			out[e.Folder] = m.probeDesktop(e.Manifest)
+		}
+	}
+	return out
 }
 
 func (a *app) busy() bool { return a.run != nil }
@@ -332,7 +359,8 @@ func (m *Manager) fingerprint(a *app) string {
 	if abs, err := filepath.Abs(folder); err == nil {
 		folder = abs
 	}
-	in := approval.Input{ID: man.ID, Folder: folder, Origin: a.entry.Origin, Command: m.command(a), Port: man.Port}
+	in := approval.Input{ID: man.ID, Folder: folder, Origin: a.entry.Origin, Command: m.command(a), Port: man.Port,
+		Desktop: man.Desktop.For(m.cfg.GOOS)}
 	if n := man.Notifications; n != nil {
 		in.Notifications = &approval.Notifications{Accepts: n.Accepts, Webhook: n.Webhook, From: n.From}
 	}
@@ -374,6 +402,10 @@ func (m *Manager) view(a *app, counts map[string]int) gen.App {
 			v.Port = ptr(man.Port)
 		}
 		v.Command = ptr(m.command(a))
+		v.DesktopAvailable = ptr(a.desktopOK)
+		if d := man.Desktop.For(m.cfg.GOOS); d != "" {
+			v.Desktop = ptr(d)
+		}
 		v.Fingerprint = ptr(m.fingerprint(a))
 		if n := man.Notifications; n != nil {
 			v.Notifications = &gen.AppNotifications{Accepts: n.Accepts, Webhook: n.Webhook, From: n.From}

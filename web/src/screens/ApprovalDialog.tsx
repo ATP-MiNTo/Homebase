@@ -58,6 +58,12 @@ export function ApprovalDialog({ app, onClose }: ApprovalDialogProps) {
             ))}
           </Stack>
         </Meta>
+        {app.desktop ? (
+          <p>
+            Runs the installed program at <Code>{app.desktop}</Code> when it is installed, instead
+            of the command above.
+          </p>
+        ) : null}
         <Meta label="Address">{app.direct ? `Own port ${app.port ?? ''}` : app.address}</Meta>
         {app.notifications ? (
           <>

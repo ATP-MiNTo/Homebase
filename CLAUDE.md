@@ -6,11 +6,12 @@ A local web page that lists my web app projects and starts any of them in one cl
 
 ## Repo map
 
-Built in 0.8.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
+Built in 0.10.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
 approval, list, settings), M3 (start, stop, health, logs, proxy, quit, leftover apps), M4
 (update on start, rollback), M5 (GitHub sign-in, Add from GitHub, clone) and M6 (e2e fakes,
-Playwright flows), and the notification hub that lets apps notify each other (0.8.0). RightRoom-3D is
-not yet on the protocol.
+Playwright flows), the notification hub that lets apps notify each other (0.8.0), and desktop launch
+mode, where an app's installed desktop build runs instead of its start command (0.10.0).
+RightRoom-3D is not yet on the protocol.
 
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.
   `api/hub-openapi.yaml` is the apps' own contract for the notification hub (Go types only).

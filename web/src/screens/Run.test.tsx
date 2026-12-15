@@ -183,6 +183,86 @@ describe('running apps', () => {
     ).toBe(true);
   });
 
+  it('opens no tab for an app that starts as a desktop run', async () => {
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    list.apps.push({
+      ...base,
+      folder: 'desk',
+      id: 'desk',
+      name: 'Desk',
+      desktop: '%LOCALAPPDATA%\\Programs\\Desk\\desk.exe',
+      desktopAvailable: true,
+    });
+    const user = userEvent.setup();
+    renderHome();
+    const desk = (await screen.findByText('Desk')).closest('article')!;
+    await user.click(within(desk).getByRole('button', { name: 'Start' }));
+    await vi.waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.url === '/api/apps/desk/start')).toBe(true),
+    );
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('still opens a tab when the desktop build is not installed, and for the last working version', async () => {
+    const tab = { opener: {}, location: { href: '' }, close: vi.fn() };
+    const open = vi.fn(() => tab);
+    vi.stubGlobal('open', open);
+    list.apps.push(
+      {
+        ...base,
+        folder: 'nodesk',
+        id: 'nodesk',
+        name: 'Nodesk',
+        desktop: '%LOCALAPPDATA%\\Programs\\Desk\\desk.exe',
+        desktopAvailable: false,
+      },
+      {
+        ...base,
+        folder: 'deskgood',
+        id: 'deskgood',
+        name: 'Deskgood',
+        desktop: '/Applications/Desk.app/Contents/MacOS/desk',
+        desktopAvailable: true,
+        offerLastGood: true,
+      },
+    );
+    const user = userEvent.setup();
+    renderHome();
+    const nodesk = (await screen.findByText('Nodesk')).closest('article')!;
+    await user.click(within(nodesk).getByRole('button', { name: 'Start' }));
+    await vi.waitFor(() => expect(tab.location.href).toBe('http://nodesk.localhost:4300'));
+    tab.location.href = '';
+    const good = screen.getByText('Deskgood').closest('article')!;
+    await user.click(within(good).getByRole('button', { name: 'Run last working version' }));
+    await vi.waitFor(() => expect(tab.location.href).toBe('http://deskgood.localhost:4300'));
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('says a running desktop app has its own window and keeps Open', async () => {
+    list.apps.push({
+      ...base,
+      folder: 'desk',
+      id: 'desk',
+      name: 'Desk',
+      state: 'running',
+      address: 'http://desk.localhost:4300',
+      runMode: 'desktop',
+      desktopAvailable: true,
+      update: 'desktop_app',
+    });
+    renderHome();
+    const desk = (await screen.findByText('Desk')).closest('article')!;
+    expect(within(desk).getByText('Running in its own window')).toBeInTheDocument();
+    expect(within(desk).getByText('Desktop app, updates itself')).toBeInTheDocument();
+    expect(within(desk).getByRole('link', { name: 'Open' })).toHaveAttribute(
+      'href',
+      'http://desk.localhost:4300',
+    );
+    const web = screen.getByText('Web').closest('article')!;
+    expect(within(web).queryByText('Running in its own window')).toBeNull();
+  });
+
   it('offers to stop leftover apps', async () => {
     const user = userEvent.setup();
     renderHome();

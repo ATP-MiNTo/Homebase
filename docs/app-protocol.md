@@ -31,6 +31,7 @@ Version 1. How a project joins HomeBase. Background: [PRD.md](PRD.md).
 | `requires` | no | Tools and minimum versions. Known: `git`, `go`, `node`, `pnpm` |
 | `port` | no | Fixed port. The app is then not proxied and opens at `127.0.0.1:<port>`. Only for apps tied to a port, such as an OAuth callback |
 | `open` | no | Path HomeBase calls to get a sign-in link when the owner opens the app, for apps with their own one-time sign-in. Same rules as `health`. Not part of the approval. See [section 5](#5-apps-with-their-own-sign-in) |
+| `desktop` | no | Names the installed desktop build of the app per OS, so HomeBase starts it instead of the start command. Part of the approval. See [section 6](#6-desktop-builds) |
 | `notifications` | no | Lets other apps notify this one: `accepts` (message types), `webhook` (path) and `from` (sender ids or `["*"]`). Additive; the protocol stays `1`. See [notifications-protocol.md](notifications-protocol.md) |
 
 ## 2. Start script rules
@@ -62,7 +63,7 @@ reaches an app. The hub token is the only HomeBase secret an app gets.
 ## 4. Approval
 
 A new app runs only after the owner approves it in HomeBase. A change to the start command for the
-current OS, the id, the origin, the port or the `notifications` block needs approval again. `health` and `open` are not part of
+current OS, the id, the origin, the port, the `desktop` path for the current OS or the `notifications` block needs approval again. `health` and `open` are not part of
 the approval: they only name a path on the app's own port.
 
 ## 5. Apps with their own sign-in
@@ -137,3 +138,36 @@ func open(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"path": "/auth/launch#t=" + newOneTimeToken()})
 }
 ```
+
+## 6. Desktop builds
+
+An app that ships as an installed desktop program (for example a Tauri build) can say where the
+program is. The clone stays the app's home: HomeBase still finds it there, approves it and gives it
+its id and hub token. Add a `desktop` object with a path for each OS that has an installed build:
+
+```json
+"desktop": {
+  "windows": "%LOCALAPPDATA%\\Programs\\Project Illusion\\project-illusion.exe",
+  "macos": "/Applications/Project Illusion.app/Contents/MacOS/project-illusion"
+}
+```
+
+| Key | Rule |
+|---|---|
+| `windows` | At most 260 characters, ending in `.exe`. Starts with exactly `%LOCALAPPDATA%\Programs\` or `%ProgramFiles%\`. Backslashes only, no `..`, no other `%`, no control or invisible characters |
+| `macos` | Exactly `/Applications/<name>.app/Contents/MacOS/<file>` or `~/Applications/<name>.app/Contents/MacOS/<file>`. At most 512 characters, no `..`, no control or invisible characters |
+
+At least one key is required and no other key is allowed.
+
+- When `desktop` names a path for this OS and the file exists, Start runs it: no `git fetch`, no
+  update, no `requires` check, and no browser tab opened by HomeBase. The program updates itself.
+- When the block has no path for this OS, or the file is not installed, Start runs the `start`
+  command as in section 2. Nothing else changes.
+- The program gets exactly `--port N` and the variables of section 3, with the app folder as its
+  working directory. Listen on `127.0.0.1:N` and answer `health` as usual. It is not given
+  `--no-browser`, because it opens its own window; the proxy and `open` work as for any app.
+- HomeBase expands `%LOCALAPPDATA%`, `%ProgramFiles%` and `~` itself. The file must be a regular file,
+  and after following links it must still be inside that install folder, or it is not used.
+- The path is part of the approval. The owner sees "Runs the installed program at <path>".
+- A HomeBase from before this field refuses a `homebase.json` with a `desktop` object (unknown field),
+  and lists the app as invalid. Use it only with a HomeBase that has it.

@@ -43,6 +43,7 @@ const (
 	CodeRequires      = "manifest_bad_requires"
 	CodePort          = "manifest_bad_port"
 	CodeNotifications = "manifest_bad_notifications"
+	CodeDesktop       = "manifest_bad_desktop"
 	CodeTrailingValue = "manifest_trailing_value"
 )
 
@@ -67,6 +68,26 @@ func (s Start) For(goos string) []string {
 		return s.Windows
 	}
 	return s.Unix
+}
+
+// Desktop names the installed desktop build of an app for each OS it has one on. An empty path
+// means no desktop build on that OS. The paths are not expanded here: they keep their
+// %LOCALAPPDATA%, %ProgramFiles% or ~ prefix, which the supervisor resolves.
+type Desktop struct {
+	Windows string
+	MacOS   string
+}
+
+// For returns the path for goos ("windows" or "darwin"), "" for any other OS or when the app has
+// no desktop build there.
+func (d Desktop) For(goos string) string {
+	switch goos {
+	case "windows":
+		return d.Windows
+	case "darwin":
+		return d.MacOS
+	}
+	return ""
 }
 
 // Requirement is a minimum tool version.
@@ -107,6 +128,8 @@ type Manifest struct {
 	Port     int           // 0 when proxied
 
 	Notifications *Notifications // nil when the app does not receive
+
+	Desktop Desktop // installed desktop build per OS; zero when the app has none
 }
 
 // Tools known to the requires field.
@@ -131,6 +154,12 @@ type raw struct {
 	Port     *json.RawMessage  `json:"port"`
 
 	Notifications *rawNotifications `json:"notifications"`
+	Desktop       *rawDesktop       `json:"desktop"`
+}
+
+type rawDesktop struct {
+	Windows *string `json:"windows"`
+	MacOS   *string `json:"macos"`
 }
 
 type rawNotifications struct {
@@ -272,6 +301,14 @@ func validate(r raw) (Manifest, *Error) {
 		}
 		m.Notifications = n
 	}
+
+	if r.Desktop != nil {
+		d, err := checkDesktop(r.Desktop)
+		if err != nil {
+			return m, err
+		}
+		m.Desktop = d
+	}
 	return m, nil
 }
 
@@ -279,6 +316,92 @@ func validate(r raw) (Manifest, *Error) {
 func validPath(p string) bool {
 	return strings.HasPrefix(p, "/") && !strings.Contains(p, "//") && len(p) <= 256 && !hasControl(p) &&
 		!strings.ContainsAny(p, " #\\")
+}
+
+// Roots a desktop path must start with. Windows variable names are matched without regard to case.
+const (
+	winLocalPrefix    = `%localappdata%\programs\`
+	winProgramsPrefix = `%programfiles%\`
+	maxWindowsDesktop = 260
+	maxMacDesktop     = 512
+)
+
+func checkDesktop(r *rawDesktop) (Desktop, *Error) {
+	var d Desktop
+	if r.Windows == nil && r.MacOS == nil {
+		return d, &Error{Field: "desktop", Code: CodeDesktop, Message: "must name windows, macos or both"}
+	}
+	if r.Windows != nil {
+		if !validWindowsDesktop(*r.Windows) {
+			return d, &Error{Field: "desktop.windows", Code: CodeDesktop, Message: `must be an .exe path starting with %LOCALAPPDATA%\Programs\ or %ProgramFiles%\, with backslashes, no .. and no other %, at most 260 characters`}
+		}
+		d.Windows = *r.Windows
+	}
+	if r.MacOS != nil {
+		if !validMacDesktop(*r.MacOS) {
+			return d, &Error{Field: "desktop.macos", Code: CodeDesktop, Message: "must be /Applications/<name>.app/Contents/MacOS/<file> or ~/Applications/<name>.app/Contents/MacOS/<file>, with no .., at most 512 characters"}
+		}
+		d.MacOS = *r.MacOS
+	}
+	return d, nil
+}
+
+// validWindowsDesktop: %LOCALAPPDATA%\Programs\ or %ProgramFiles%\, then backslash separated
+// nonempty segments ending in a nonempty name with the .exe extension.
+func validWindowsDesktop(p string) bool {
+	if len(p) > maxWindowsDesktop || !utf8.ValidString(p) || hasHidden(p) || strings.Contains(p, "/") {
+		return false
+	}
+	lower := strings.ToLower(p)
+	var rest string
+	switch {
+	case strings.HasPrefix(lower, winLocalPrefix):
+		rest = p[len(winLocalPrefix):]
+	case strings.HasPrefix(lower, winProgramsPrefix):
+		rest = p[len(winProgramsPrefix):]
+	default:
+		return false
+	}
+	if strings.Contains(rest, "%") || !strings.HasSuffix(strings.ToLower(rest), ".exe") {
+		return false
+	}
+	segs := strings.Split(rest, `\`)
+	for _, s := range segs {
+		if s == "" || s == ".." || s == "." || strings.ContainsAny(s, `:*?"<>|`) {
+			return false
+		}
+	}
+	return len(segs[len(segs)-1]) > len(".exe")
+}
+
+// validMacDesktop accepts exactly <root>/<name>.app/Contents/MacOS/<file>.
+func validMacDesktop(p string) bool {
+	if len(p) > maxMacDesktop || !utf8.ValidString(p) || hasHidden(p) {
+		return false
+	}
+	var rest string
+	switch {
+	case strings.HasPrefix(p, "/Applications/"):
+		rest = p[len("/Applications/"):]
+	case strings.HasPrefix(p, "~/Applications/"):
+		rest = p[len("~/Applications/"):]
+	default:
+		return false
+	}
+	segs := strings.Split(rest, "/")
+	if len(segs) != 4 || segs[1] != "Contents" || segs[2] != "MacOS" {
+		return false
+	}
+	app, ok := strings.CutSuffix(segs[0], ".app")
+	if !ok || app == "" || segs[3] == "" {
+		return false
+	}
+	for _, s := range segs {
+		if s == "." || s == ".." || s == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func checkNotifications(r *rawNotifications) (*Notifications, *Error) {

@@ -1,0 +1,380 @@
+package supervisor
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync/atomic"
+	"testing"
+
+	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/manifest"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/registry"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/testutil"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/update"
+)
+
+func TestChooseMode(t *testing.T) {
+	for _, c := range []struct {
+		declared, found, lastGood bool
+		want                      runMode
+	}{
+		{false, false, false, modeSource},
+		{false, true, false, modeSource},
+		{true, false, false, modeSource},
+		{true, true, false, modeDesktop},
+		{true, true, true, modeSource},
+		{false, false, true, modeSource},
+	} {
+		if got := chooseMode(c.declared, c.found, c.lastGood); got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+}
+
+func writeFile(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResolveDesktop(t *testing.T) {
+	local, files, home, sys := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	env := DesktopEnv{
+		Getenv: func(k string) string {
+			return map[string]string{"LOCALAPPDATA": local, "ProgramFiles": files}[k]
+		},
+		Home:               func() (string, error) { return home, nil },
+		SystemApplications: sys,
+	}
+	writeFile(t, filepath.Join(local, "Programs", "Illusion", "illusion.exe"))
+	writeFile(t, filepath.Join(files, "Illusion", "illusion.exe"))
+	writeFile(t, filepath.Join(home, "Applications", "Illusion.app", "Contents", "MacOS", "illusion"))
+	writeFile(t, filepath.Join(sys, "Illusion.app", "Contents", "MacOS", "illusion"))
+	if err := os.MkdirAll(filepath.Join(files, "Dir.exe"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	canon := func(p string) string {
+		r, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+
+	ok := []struct{ goos, path, want string }{
+		{"windows", `%LOCALAPPDATA%\Programs\Illusion\illusion.exe`, filepath.Join(local, "Programs", "Illusion", "illusion.exe")},
+		{"windows", `%localappdata%\programs\Illusion\illusion.exe`, filepath.Join(local, "Programs", "Illusion", "illusion.exe")},
+		{"windows", `%ProgramFiles%\Illusion\illusion.exe`, filepath.Join(files, "Illusion", "illusion.exe")},
+		{"darwin", "~/Applications/Illusion.app/Contents/MacOS/illusion", filepath.Join(home, "Applications", "Illusion.app", "Contents", "MacOS", "illusion")},
+		{"darwin", "/Applications/Illusion.app/Contents/MacOS/illusion", filepath.Join(sys, "Illusion.app", "Contents", "MacOS", "illusion")},
+	}
+	for _, c := range ok {
+		got, err := resolveDesktop(env, c.goos, c.path)
+		if err != nil || got != canon(c.want) {
+			t.Errorf("%s %s: %q %v", c.goos, c.path, got, err)
+		}
+	}
+
+	bad := []struct {
+		name, goos, path string
+		env              DesktopEnv
+		want             error
+	}{
+		{"missing file", "windows", `%ProgramFiles%\Nope\x.exe`, env, errDesktopNotFound},
+		{"directory", "windows", `%ProgramFiles%\Dir.exe`, env, errDesktopNotFile},
+		{"dotdot", "windows", `%ProgramFiles%\..\x.exe`, env, errDesktopPath},
+		{"other variable", "windows", `%APPDATA%\Programs\x.exe`, env, errDesktopPath},
+		{"second variable", "windows", `%ProgramFiles%\%TEMP%\x.exe`, env, errDesktopPath},
+		{"forward slash", "windows", `%ProgramFiles%\a/b.exe`, env, errDesktopPath},
+		{"empty segment", "windows", `%ProgramFiles%\\x.exe`, env, errDesktopPath},
+		{"localappdata unset", "windows", `%LOCALAPPDATA%\Programs\Illusion\illusion.exe`,
+			DesktopEnv{Getenv: func(string) string { return "" }}, errDesktopRoot},
+		{"localappdata relative", "windows", `%LOCALAPPDATA%\Programs\Illusion\illusion.exe`,
+			DesktopEnv{Getenv: func(string) string { return "relative" }}, errDesktopRoot},
+		{"programfiles unset", "windows", `%ProgramFiles%\Illusion\illusion.exe`,
+			DesktopEnv{Getenv: func(string) string { return "" }}, errDesktopRoot},
+		{"no home", "darwin", "~/Applications/Illusion.app/Contents/MacOS/illusion",
+			DesktopEnv{Home: func() (string, error) { return "", errors.New("no home") }}, errDesktopRoot},
+		{"mac dotdot", "darwin", "/Applications/../x/Contents/MacOS/illusion", env, errDesktopPath},
+		{"mac other root", "darwin", "/opt/Illusion.app/Contents/MacOS/illusion", env, errDesktopPath},
+		{"linux", "linux", "/Applications/Illusion.app/Contents/MacOS/illusion", env, errDesktopPath},
+	}
+	for _, c := range bad {
+		if got, err := resolveDesktop(c.env, c.goos, c.path); !errors.Is(err, c.want) || got != "" {
+			t.Errorf("%s: %q %v, want %v", c.name, got, err, c.want)
+		}
+	}
+}
+
+func TestResolveDesktopRefusesLinkOutOfRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need privileges on Windows")
+	}
+	local, outside := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(outside, "evil.exe"))
+	writeFile(t, filepath.Join(local, "Programs", "Real", "real.exe"))
+	dir := filepath.Join(local, "Programs", "Illusion")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "evil.exe"), filepath.Join(dir, "illusion.exe")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(local, "Programs", "Real", "real.exe"), filepath.Join(dir, "inside.exe")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(local, "Programs", "Linked")); err != nil {
+		t.Fatal(err)
+	}
+	env := DesktopEnv{Getenv: func(string) string { return local }}
+	if _, err := resolveDesktop(env, "windows", `%LOCALAPPDATA%\Programs\Illusion\illusion.exe`); !errors.Is(err, errDesktopEscapes) {
+		t.Fatalf("file link out of the root: %v", err)
+	}
+	if _, err := resolveDesktop(env, "windows", `%LOCALAPPDATA%\Programs\Linked\evil.exe`); !errors.Is(err, errDesktopEscapes) {
+		t.Fatalf("folder link out of the root: %v", err)
+	}
+	if got, err := resolveDesktop(env, "windows", `%LOCALAPPDATA%\Programs\Illusion\inside.exe`); err != nil || filepath.Base(got) != "real.exe" {
+		t.Fatalf("link inside the root: %q %v", got, err)
+	}
+}
+
+// countingGit counts the calls a source run makes and a desktop run must not.
+type countingGit struct {
+	fakeGit
+	fetches, heads atomic.Int32
+}
+
+func (g *countingGit) Fetch(ctx context.Context, d, b string) (update.FetchResult, error) {
+	g.fetches.Add(1)
+	return g.fakeGit.Fetch(ctx, d, b)
+}
+
+func (g *countingGit) Head(ctx context.Context, d string) (string, error) {
+	g.heads.Add(1)
+	return g.fakeGit.Head(ctx, d)
+}
+
+type countingTools struct {
+	fakeTools
+	checks atomic.Int32
+}
+
+func (c *countingTools) Check(ctx context.Context, r []manifest.Requirement) error {
+	c.checks.Add(1)
+	return c.fakeTools.Check(ctx, r)
+}
+
+// desktopRig lists an approved app whose desktop build is a copy of the test app installed under
+// a temporary %LOCALAPPDATA%. The start command is a program that does not exist, so a source run
+// fails and the tests can tell the two apart.
+type desktopRig struct {
+	*rig
+	git   *countingGit
+	tools *countingTools
+	root  string
+	exe   string
+}
+
+const winPath = `%LOCALAPPDATA%\Programs\Illusion\illusion.exe`
+
+func newDesktopRig(t *testing.T, install bool) *desktopRig {
+	t.Helper()
+	d := &desktopRig{git: &countingGit{}, tools: &countingTools{}, root: t.TempDir()}
+	d.exe = filepath.Join(d.root, "Programs", "Illusion", "illusion.exe")
+	if install {
+		d.install(t)
+	}
+	d.rig = newRig(t, func(c *Config) {
+		c.GOOS, c.Git, c.Tools = "windows", d.git, d.tools
+		c.Desktop = DesktopEnv{Getenv: func(string) string { return d.root }}
+	})
+	return d
+}
+
+func (d *desktopRig) install(t *testing.T) {
+	t.Helper()
+	src, err := os.Open(testutil.TestApp(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = src.Close() }()
+	if err := os.MkdirAll(filepath.Dir(d.exe), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := os.OpenFile(d.exe, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		t.Fatal(err)
+	}
+	if err := dst.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (d *desktopRig) add(t *testing.T, id, desktop string) {
+	t.Helper()
+	cmd := []string{testutil.TestApp(t), "--exit", "9"}
+	e := registry.Entry{Folder: id, HasManifest: true, Origin: "https://github.com/o/" + id + ".git",
+		Manifest: &manifest.Manifest{Protocol: 1, ID: id, Name: "App " + id, Branch: "main", Health: "/",
+			Start:    manifest.Start{Unix: cmd, Windows: cmd},
+			Desktop:  manifest.Desktop{Windows: desktop},
+			Requires: []manifest.Requirement{{Tool: "go"}}}}
+	if err := os.MkdirAll(filepath.Join(d.apps, id), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.m.Replace(d.apps, []registry.Entry{e})
+	d.m.mu.Lock()
+	fp := d.m.fingerprint(d.m.apps[id])
+	d.m.mu.Unlock()
+	if err := d.m.Approve(context.Background(), id, fp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDesktopRun(t *testing.T) {
+	d := newDesktopRig(t, true)
+	d.add(t, "illusion", winPath)
+	listed := d.app("illusion")
+	if listed.Desktop == nil || *listed.Desktop != winPath || listed.DesktopAvailable == nil || !*listed.DesktopAvailable || listed.RunMode != nil {
+		t.Fatalf("before the first start: %+v", listed)
+	}
+	if err := d.m.Start(context.Background(), "illusion"); err != nil {
+		t.Fatal(err)
+	}
+	a := d.wait(t, "illusion", gen.Running)
+	if a.RunMode == nil || *a.RunMode != gen.Desktop || a.Update == nil || *a.Update != gen.DesktopApp || a.OfferLastGood {
+		t.Fatalf("desktop run view: %+v", a)
+	}
+	logs, _ := d.m.Logs(context.Background(), "illusion")
+	port := d.m.Route("illusion").Port
+	if !contains(logs, "args=--port "+itoa(port)) || contains(logs, "no-browser") || !contains(logs, "HOMEBASE_URL=http://illusion.localhost:4300") {
+		t.Fatalf("logs %v", logs)
+	}
+	if d.git.fetches.Load() != 0 || d.git.heads.Load() != 0 || d.tools.checks.Load() != 0 {
+		t.Fatalf("a desktop run touched git or tools: %d %d %d", d.git.fetches.Load(), d.git.heads.Load(), d.tools.checks.Load())
+	}
+	runs, err := d.m.Runs(context.Background(), "illusion")
+	if err != nil || len(runs) != 1 || runs[0].Update != gen.DesktopApp || runs[0].Commit != "" {
+		t.Fatalf("runs %+v %v", runs, err)
+	}
+	if err := d.m.Stop(context.Background(), "illusion"); err != nil {
+		t.Fatal(err)
+	}
+	stopped := d.wait(t, "illusion", gen.Stopped)
+	if stopped.RunMode == nil || *stopped.RunMode != gen.Desktop || stopped.OfferLastGood {
+		t.Fatalf("after stop: %+v", stopped)
+	}
+	// Restart of a desktop app is a desktop run again.
+	if err := d.m.Restart(context.Background(), "illusion"); err != nil {
+		t.Fatal(err)
+	}
+	d.wait(t, "illusion", gen.Running)
+	if d.git.fetches.Load() != 0 {
+		t.Fatal("restart fetched")
+	}
+}
+
+func TestDesktopMissingFallsBackToSource(t *testing.T) {
+	d := newDesktopRig(t, false)
+	d.add(t, "illusion", winPath)
+	if a := d.app("illusion"); a.DesktopAvailable == nil || *a.DesktopAvailable {
+		t.Fatalf("listed as available: %+v", a)
+	}
+	if err := d.m.Start(context.Background(), "illusion"); err != nil {
+		t.Fatal(err)
+	}
+	a := d.wait(t, "illusion", gen.Failed) // the source command exits 9
+	if a.RunMode == nil || *a.RunMode != gen.Source || d.git.fetches.Load() != 1 || d.tools.checks.Load() != 1 {
+		t.Fatalf("source run expected: %+v fetches %d", a, d.git.fetches.Load())
+	}
+	if a.ExitCode == nil || *a.ExitCode != 9 {
+		t.Fatalf("exit %+v", a.ExitCode)
+	}
+}
+
+// A build installed after the scan is found at Start, and one removed after the scan is not
+// launched.
+func TestDesktopAvailabilityIsCheckedAtStart(t *testing.T) {
+	d := newDesktopRig(t, false)
+	d.add(t, "illusion", winPath)
+	d.install(t)
+	if a := d.app("illusion"); *a.DesktopAvailable {
+		t.Fatal("the list read the file system")
+	}
+	if err := d.m.Start(context.Background(), "illusion"); err != nil {
+		t.Fatal(err)
+	}
+	a := d.wait(t, "illusion", gen.Running)
+	if *a.RunMode != gen.Desktop || !*a.DesktopAvailable || d.git.fetches.Load() != 0 {
+		t.Fatalf("%+v", a)
+	}
+	if err := d.m.Stop(context.Background(), "illusion"); err != nil {
+		t.Fatal(err)
+	}
+	d.wait(t, "illusion", gen.Stopped)
+	if err := os.Remove(d.exe); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.m.Start(context.Background(), "illusion"); err != nil {
+		t.Fatal(err)
+	}
+	f := d.wait(t, "illusion", gen.Failed)
+	if *f.RunMode != gen.Source || *f.DesktopAvailable || d.git.fetches.Load() != 1 {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestDesktopPathIsApproved(t *testing.T) {
+	d := newDesktopRig(t, true)
+	d.add(t, "illusion", winPath)
+	before := d.app("illusion").Fingerprint
+	other := `%LOCALAPPDATA%\Programs\Illusion\other.exe`
+	e := d.m.apps["illusion"].entry
+	man := *e.Manifest
+	man.Desktop = manifest.Desktop{Windows: other}
+	e.Manifest = &man
+	d.m.Change(e, true)
+	a := d.app("illusion")
+	if a.State != gen.NeedsApproval || *a.Fingerprint == *before {
+		t.Fatalf("a changed desktop path kept its approval: %+v", a)
+	}
+	if err := d.m.Start(context.Background(), "illusion"); !errors.Is(err, ErrApprovalRequired) {
+		t.Fatalf("start: %v", err)
+	}
+	// Only the path for this OS counts: a macOS path does not change a Windows fingerprint.
+	man.Desktop = manifest.Desktop{Windows: winPath, MacOS: "/Applications/I.app/Contents/MacOS/i"}
+	e.Manifest = &man
+	d.m.Change(e, true)
+	if a := d.app("illusion"); a.State != gen.Stopped || *a.Fingerprint != *before {
+		t.Fatalf("%+v", a)
+	}
+}
+
+func TestLastGoodStartIsASourceRun(t *testing.T) {
+	d := newDesktopRig(t, true)
+	d.add(t, "illusion", winPath)
+	if mode := chooseMode(true, true, true); mode != modeSource {
+		t.Fatal(mode)
+	}
+	d.m.mu.Lock()
+	a := d.m.apps["illusion"]
+	a.state, a.update, a.lastMode = gen.Failed, gen.DesktopApp, modeDesktop
+	offered := d.m.offerLastGood(a)
+	d.m.mu.Unlock()
+	if offered {
+		t.Fatal("last working version offered after a desktop run")
+	}
+	if err := d.m.StartLastGood(context.Background(), "illusion"); !errors.Is(err, ErrNoLastGood) {
+		t.Fatalf("%v", err)
+	}
+}

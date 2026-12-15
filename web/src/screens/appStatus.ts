@@ -40,7 +40,7 @@ export function problemOf(app: App): string | undefined {
       return app.manifestError?.message ?? 'No homebase.json in this folder.';
     case 'needs_approval':
       return app.approvalChanged
-        ? 'The start command, origin or port changed since you approved it.'
+        ? 'The start command, desktop program, origin or port changed since you approved it.'
         : undefined;
     default:
       return app.message;
@@ -84,6 +84,7 @@ const UPDATE: Record<string, string> = {
   fast_forward: 'Updated',
   return_to_branch: 'Back on its branch',
   rollback: 'Last working version',
+  desktop_app: 'Desktop app, updates itself',
   skip_offline: 'Not updated: offline',
   skip_no_access: 'Not updated: no access to the repository',
   skip_blocked: "Not updated: SSH remote blocked by the repo's git config (use an https remote)",
@@ -95,4 +96,17 @@ const UPDATE: Record<string, string> = {
 
 export function updateText(app: App): string | undefined {
   return app.update ? UPDATE[app.update] : undefined;
+}
+
+/** True when Start will run the installed desktop build, which opens its own window: the page
+ * then has no tab to open. "Run last working version" is always a source run. */
+export function startsAsDesktop(app: App): boolean {
+  return Boolean(app.desktop) && app.desktopAvailable === true;
+}
+
+/** The line for a running desktop app, which has its own window. */
+export function windowText(app: App): string | undefined {
+  return app.state === 'running' && app.runMode === 'desktop'
+    ? 'Running in its own window'
+    : undefined;
 }

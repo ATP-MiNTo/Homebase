@@ -3,7 +3,9 @@ package approval
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -71,5 +73,42 @@ func TestInputHasNoHealthOrOpen(t *testing.T) {
 		if _, ok := typ.FieldByName(name); ok {
 			t.Errorf("Input has a field %s", name)
 		}
+	}
+}
+
+// TestFingerprintPinned pins literal hashes computed before the desktop field existed, so an
+// approval stored by an earlier HomeBase stays valid for an app without a desktop path.
+func TestFingerprintPinned(t *testing.T) {
+	in := Input{ID: "a", Folder: "/apps/a", Origin: "https://github.com/o/a.git", Command: []string{"sh", "start.sh"}, Port: 4317}
+	if got, want := Fingerprint(in), "a9796465fb63cfb92b3d128b619e5b95c60b0706249c1f2f414e7a8e7914e6e4"; got != want {
+		t.Fatalf("plain app: %s != %s", got, want)
+	}
+	in.Notifications = &Notifications{Accepts: []string{"alert"}, Webhook: "/n", From: []string{"b"}}
+	if got, want := Fingerprint(in), "baf238b828b7a4c2bb16294e0e5e713a2825b7d24b3920b70b74bbeb609c738d"; got != want {
+		t.Fatalf("with notifications: %s != %s", got, want)
+	}
+}
+
+func TestFingerprintDesktop(t *testing.T) {
+	base := Input{ID: "a", Folder: "/apps/a", Origin: "o", Command: []string{"sh", "start.sh"}}
+	win := base
+	win.Desktop = `%LOCALAPPDATA%\Programs\A\a.exe`
+	other := base
+	other.Desktop = `%LOCALAPPDATA%\Programs\A\b.exe`
+	n := base
+	n.Notifications = &Notifications{Accepts: []string{"alert"}, Webhook: "/n", From: []string{"b"}}
+	n.Desktop = win.Desktop
+	fps := map[string]bool{}
+	for _, in := range []Input{base, win, other, n} {
+		fp := Fingerprint(in)
+		if fps[fp] {
+			t.Fatalf("%+v repeats a fingerprint", in)
+		}
+		fps[fp] = true
+	}
+	// Desktop sits before notifications in the JSON, so the order is fixed.
+	b, _ := json.Marshal(n)
+	if i, j := strings.Index(string(b), `"desktop"`), strings.Index(string(b), `"notifications"`); i < 0 || j < i {
+		t.Fatalf("order: %s", b)
 	}
 }
