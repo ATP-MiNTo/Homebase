@@ -13,8 +13,8 @@
 - The app list gains `runMode` and `desktopAvailable`. A running desktop app shows "Running in its
   own window" and keeps Open, and its update line reads "Desktop app, updates itself".
 - An older HomeBase refuses a `homebase.json` with the `desktop` block.
-- The Go toolchain moves to 1.27.5, which fixes GO-2026-7052 (excessive CPU in `ReverseProxy`
-  with many trailers) that govulncheck reports for 1.27.4.
+- The Go toolchain moves to 1.27.5, which fixes six standard-library vulnerabilities that
+  govulncheck reports for 1.27.4 (GO-2026-7037, 7038, 7039, 7049, 7051 and 7052).
 
 ## [0.9.2] - 2026-12-10
 
