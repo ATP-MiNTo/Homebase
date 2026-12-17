@@ -21,7 +21,8 @@ beforeEach(() => {
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
       calls.push({ method, url, body: init?.body as string | undefined });
-      if (url === '/api/settings') return json({ appsDir: '/apps', loginItem: item });
+      if (url === '/api/settings')
+        return json({ appsDir: '/apps', loginItem: item, notifyWindowMinutes: 30 });
       if (url === '/api/settings/start-at-login') {
         if (putStatus !== 200)
           return json({ code: 'login_item_failed', status: 500, title: 'x', detail: 'No.' }, 500);

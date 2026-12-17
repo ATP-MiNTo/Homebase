@@ -34,3 +34,14 @@ func (h *handlers) ListNotifications(ctx context.Context, req gen.ListNotificati
 	}
 	return gen.ListNotifications200JSONResponse{Notifications: out}, nil
 }
+
+// MarkNotificationsSeen clears the tray's dot: every notification up to now counts as seen.
+func (h *handlers) MarkNotificationsSeen(ctx context.Context, _ gen.MarkNotificationsSeenRequestObject) (gen.MarkNotificationsSeenResponseObject, error) {
+	if h.cfg.Notices == nil {
+		return nil, notImplemented()
+	}
+	if err := h.cfg.Notices.MarkSeen(ctx, h.cfg.Clock()); err != nil {
+		return nil, err
+	}
+	return gen.MarkNotificationsSeen204Response{}, nil
+}

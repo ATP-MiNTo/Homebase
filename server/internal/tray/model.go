@@ -20,11 +20,12 @@ const (
 
 // Item ids. An app's item is AppPrefix plus its id.
 const (
-	IDStatus   = "status"
-	IDOpenHome = "open-home"
-	IDStopAll  = "stop-all"
-	IDQuit     = "quit"
-	AppPrefix  = "app:"
+	IDStatus        = "status"
+	IDNotifications = "notifications"
+	IDOpenHome      = "open-home"
+	IDStopAll       = "stop-all"
+	IDQuit          = "quit"
+	AppPrefix       = "app:"
 )
 
 // Item is one line of the menu.
@@ -37,19 +38,21 @@ type Item struct {
 
 // View is everything the tray shows: the icon, the tooltip and the menu.
 type View struct {
-	State   State
+	State State
+	// Dot is the notification dot: shown on Idle and Running when something is new, never on Failed.
+	Dot     bool
 	Tooltip string
 	Items   []Item
 }
 
 // Equal reports whether two views render the same.
 func (v View) Equal(o View) bool {
-	return v.State == o.State && v.Tooltip == o.Tooltip && slices.Equal(v.Items, o.Items)
+	return v.State == o.State && v.Dot == o.Dot && v.Tooltip == o.Tooltip && slices.Equal(v.Items, o.Items)
 }
 
-// Build makes the view for an app list. An app counts as running while it builds, updates or runs.
-// Once HomeBase is quitting every action is disabled.
-func Build(list gen.AppList, quitting bool) View {
+// Build makes the view for an app list and the number of new notifications. An app counts as
+// running while it builds, updates or runs. Once HomeBase is quitting every action is disabled.
+func Build(list gen.AppList, news int, quitting bool) View {
 	var active []gen.App
 	failed := 0
 	for _, a := range list.Apps {
@@ -72,16 +75,23 @@ func Build(list gen.AppList, quitting bool) View {
 	}
 
 	status := statusLine(len(active), failed)
+	tooltip := status
 	if quitting {
-		status = "HomeBase is quitting"
+		status, tooltip, news = "HomeBase is quitting", "HomeBase is quitting", 0
+	}
+	if news > 0 {
+		tooltip = status + ", " + count(news, "new notification")
 	}
 
 	items := []Item{{ID: IDStatus, Label: status, Disabled: true}, {Separator: true}}
 	if !quitting {
+		if news > 0 {
+			items = append(items, Item{ID: IDNotifications, Label: fmt.Sprintf("Notifications: %d new", news)})
+		}
 		for _, a := range active {
 			items = append(items, Item{ID: AppPrefix + *a.Id, Label: "Open " + appName(a)})
 		}
-		if len(active) > 0 {
+		if len(active) > 0 || news > 0 {
 			items = append(items, Item{Separator: true})
 		}
 	}
@@ -91,7 +101,7 @@ func Build(list gen.AppList, quitting bool) View {
 		Item{Separator: true},
 		Item{ID: IDQuit, Label: quitLabel(len(active)), Disabled: quitting},
 	)
-	return View{State: state, Tooltip: status, Items: items}
+	return View{State: state, Dot: news > 0 && state != Failed, Tooltip: tooltip, Items: items}
 }
 
 func statusLine(active, failed int) string {

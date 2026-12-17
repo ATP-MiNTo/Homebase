@@ -294,6 +294,22 @@ export const useSetStartAtLogin = () => {
       qc.setQueryData<SettingsState>(keys.settings, (old) => (old ? { ...old, loginItem } : old)),
   });
 };
+export const useSetNotifyWindow = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (minutes: number) =>
+      request<{ minutes: number }>('PUT', '/api/settings/notify-window', { minutes }),
+    onSuccess: ({ minutes }) =>
+      qc.setQueryData<SettingsState>(keys.settings, (old) =>
+        old ? { ...old, notifyWindowMinutes: minutes } : old,
+      ),
+  });
+};
+
+/** Tells HomeBase the owner has opened Notifications, which clears the tray's dot. */
+export const useMarkNotificationsSeen = () =>
+  useMutation({ mutationFn: () => request<void>('POST', '/api/notifications/seen') });
+
 export const useSaveSetup = () =>
   useAction(
     (v: { clientId: string; clientSecret: string }) => request('PUT', '/api/setup/github', v),

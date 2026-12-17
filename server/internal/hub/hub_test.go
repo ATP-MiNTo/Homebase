@@ -151,14 +151,32 @@ func (w *webhook) callCount() int {
 	return w.calls
 }
 
+// addedCall is one call of the notices tracker.
+type addedCall struct {
+	at time.Time
+	n  int
+}
+
+type fakeNotices struct {
+	mu    sync.Mutex
+	calls []addedCall
+}
+
+func (f *fakeNotices) Added(at time.Time, n int) {
+	f.mu.Lock()
+	f.calls = append(f.calls, addedCall{at, n})
+	f.mu.Unlock()
+}
+
 type rig struct {
-	svc    *hub.Service
-	tokens *hub.Tokens
-	apps   *fakeApps
-	db     *store.Store
-	events *recorder
-	h      http.Handler
-	clock  *testutil.Clock
+	notices *fakeNotices
+	svc     *hub.Service
+	tokens  *hub.Tokens
+	apps    *fakeApps
+	db      *store.Store
+	events  *recorder
+	h       http.Handler
+	clock   *testutil.Clock
 
 	mu     sync.Mutex
 	sleeps []time.Duration
@@ -180,9 +198,9 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	r := &rig{db: db, clock: clock, tokens: hub.NewTokens(&testutil.Rand{}), events: &recorder{},
+	r := &rig{notices: &fakeNotices{}, db: db, clock: clock, tokens: hub.NewTokens(&testutil.Rand{}), events: &recorder{},
 		apps: &fakeApps{peers: map[string]hubrules.Peer{}, openers: map[string]opener{}}}
-	r.svc = hub.New(hub.Config{Store: db, Apps: r.apps, Tokens: r.tokens, Publisher: r.events, Log: discard, Clock: clock.Now,
+	r.svc = hub.New(hub.Config{Store: db, Apps: r.apps, Tokens: r.tokens, Publisher: r.events, Notices: r.notices, Log: discard, Clock: clock.Now,
 		Rand: &testutil.Rand{}, Timeout: 2 * time.Second,
 		Sleep: func(ctx context.Context, d time.Duration) bool {
 			r.mu.Lock()
@@ -819,5 +837,24 @@ func TestCloseDoesNotWaitForRetries(t *testing.T) {
 	// After Close nothing is accepted by a worker; the message stays queued.
 	if n := r.status(t, acc.ID); n.Status != "queued" {
 		t.Fatalf("%+v", n)
+	}
+}
+
+func TestSendTellsNoticesAfterTheInsert(t *testing.T) {
+	r := newRig(t)
+	sender := r.tokens.Issue("sender")
+	r.apps.set(peer("a", 0, "*"))
+	r.apps.set(peer("b", 0, "*"))
+	if w := r.send(t, sender, `{"to":"*","type":"alert","title":"t"}`); w.Code != 202 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if got := r.notices.calls; len(got) != 1 || got[0].n != 2 || !got[0].at.Equal(r.clock.Now()) {
+		t.Fatalf("%+v", got)
+	}
+	// A refused message is not stored and is not counted.
+	r.send(t, sender, `{"to":"nobody","type":"alert","title":"t"}`)
+	r.send(t, sender, `{"to":"a","type":"alert"}`)
+	if len(r.notices.calls) != 1 {
+		t.Fatalf("%+v", r.notices.calls)
 	}
 }

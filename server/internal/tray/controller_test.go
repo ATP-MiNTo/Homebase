@@ -12,9 +12,14 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
 )
 
+type iconCall struct {
+	state State
+	dot   bool
+}
+
 type fakeUI struct {
 	mu      sync.Mutex
-	states  []State
+	states  []iconCall
 	tips    []string
 	menus   [][]Item
 	onClick func(string)
@@ -29,9 +34,9 @@ func (u *fakeUI) note() {
 	default:
 	}
 }
-func (u *fakeUI) SetState(s State) {
+func (u *fakeUI) SetIcon(s State, dot bool) {
 	u.mu.Lock()
-	u.states = append(u.states, s)
+	u.states = append(u.states, iconCall{s, dot})
 	u.mu.Unlock()
 	u.note()
 }
@@ -93,6 +98,51 @@ func (a *fakeApps) StopAll(ctx context.Context) {
 	case <-a.release:
 	case <-ctx.Done():
 	}
+}
+
+// fakeNews is a tracker with a count and an expiry the test sets.
+type fakeNews struct {
+	mu      sync.Mutex
+	count   int
+	expires time.Time
+	now     time.Time
+}
+
+func (n *fakeNews) State(now time.Time) (int, time.Time) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.now = now
+	return n.count, n.expires
+}
+
+func (n *fakeNews) set(count int, expires time.Time) {
+	n.mu.Lock()
+	n.count, n.expires = count, expires
+	n.mu.Unlock()
+}
+
+// fakeClock is a clock the test moves.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+func (u *fakeUI) lastIcon() iconCall {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.states[len(u.states)-1]
 }
 
 type harness struct {
@@ -193,6 +243,7 @@ func TestBurstIsCoalescedAndIdenticalRendersAreSkipped(t *testing.T) {
 func TestOtherEventsDoNotRender(t *testing.T) {
 	h := start(t, nil)
 	h.hub.Publish(events.Clone, map[string]any{"x": 1})
+	// The delivery log changing says nothing about what is new: only a news frame renders.
 	h.hub.Publish(events.Notification, map[string]any{"x": 1})
 	h.apps.mu.Lock()
 	before := h.apps.lists
@@ -330,5 +381,111 @@ func TestDefaults(t *testing.T) {
 	if c.cfg.Interval != DefaultInterval || c.cfg.Resubscribe != DefaultResubscribe ||
 		c.cfg.StopTimeout != DefaultStopTimeout || c.cfg.Log == nil {
 		t.Errorf("defaults: %+v", c.cfg)
+	}
+}
+
+func (h *harness) waitIcon(want iconCall) {
+	h.t.Helper()
+	deadline := time.After(5 * time.Second)
+	for h.ui.lastIcon() != want {
+		select {
+		case <-h.ui.changed:
+		case <-deadline:
+			h.t.Fatalf("icon is %+v, want %+v", h.ui.lastIcon(), want)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+// waitMenu waits until the last rendered menu satisfies pred: render sets the icon before the menu.
+func (h *harness) waitMenu(pred func([]string) bool) {
+	h.t.Helper()
+	deadline := time.After(5 * time.Second)
+	for !pred(labels(h.lastMenu())) {
+		select {
+		case <-h.ui.changed:
+		case <-deadline:
+			h.t.Fatalf("menu never matched: %q", labels(h.lastMenu()))
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+func TestNewsFramesRenderTheDot(t *testing.T) {
+	news := &fakeNews{}
+	h := start(t, func(c *Config) { c.News = news })
+	if got := h.ui.lastIcon(); got != (iconCall{Idle, false}) {
+		t.Fatalf("first icon %+v", got)
+	}
+	news.set(2, time.Time{})
+	if err := h.hub.Publish(events.News, map[string]int{"count": 2}); err != nil {
+		t.Fatal(err)
+	}
+	h.waitIcon(iconCall{Idle, true})
+	h.waitMenu(func(m []string) bool { return len(m) > 2 && m[2] == "Notifications: 2 new" })
+	// An app that runs keeps the dot; a failed one hides it; an icon is set only when it changed.
+	h.apps.set(runningApp("a", "http://a.localhost:4300"))
+	h.hub.Publish(events.AppStatus, map[string]any{})
+	h.waitIcon(iconCall{Running, true})
+	h.apps.set(app("a", gen.Failed))
+	h.hub.Publish(events.AppStatus, map[string]any{})
+	h.waitIcon(iconCall{Failed, false})
+	news.set(5, time.Time{})
+	h.hub.Publish(events.News, map[string]int{"count": 5})
+	h.waitMenu(func(m []string) bool { return len(m) > 2 && m[2] == "Notifications: 5 new" })
+	if got := h.ui.lastIcon(); got != (iconCall{Failed, false}) {
+		t.Errorf("icon %+v", got)
+	}
+	if s, _, _ := h.ui.counts(); s != 4 {
+		t.Errorf("%d icon changes, want 4", s)
+	}
+}
+
+func TestDotClearsWhenTheWindowRunsOut(t *testing.T) {
+	clock := &fakeClock{t: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
+	news := &fakeNews{}
+	news.set(1, clock.Now().Add(80*time.Millisecond))
+	h := start(t, func(c *Config) { c.News, c.Now = news, clock.Now })
+	if got := h.ui.lastIcon(); got != (iconCall{Idle, true}) {
+		t.Fatalf("first icon %+v", got)
+	}
+	// No frame arrives: the timer armed by the first render renders again at the expiry.
+	clock.advance(80 * time.Millisecond)
+	news.set(0, time.Time{})
+	h.waitIcon(iconCall{Idle, false})
+	h.waitMenu(func(m []string) bool { return !slices.Contains(m, "Notifications: 1 new") })
+}
+
+func TestExpiryTimerIsReplacedByEveryRender(t *testing.T) {
+	clock := &fakeClock{t: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
+	news := &fakeNews{}
+	news.set(1, clock.Now().Add(50*time.Millisecond))
+	h := start(t, func(c *Config) { c.News, c.Now = news, clock.Now })
+	// A later render moves the expiry out: the first one must not fire.
+	news.set(1, clock.Now().Add(time.Hour))
+	h.hub.Publish(events.News, map[string]int{"count": 1})
+	time.Sleep(200 * time.Millisecond)
+	h.apps.mu.Lock()
+	lists := h.apps.lists
+	h.apps.mu.Unlock()
+	if lists > 3 {
+		t.Errorf("the list was read %d times: the old timer fired", lists)
+	}
+	// A render with nothing new disarms it.
+	news.set(0, time.Time{})
+	h.hub.Publish(events.News, map[string]int{"count": 0})
+	h.waitIcon(iconCall{Idle, false})
+	if h.ctl.expiry.Stop() {
+		t.Error("the timer is still armed with nothing new")
+	}
+}
+
+func TestNotificationsClickOpensThePageWithTheDrawer(t *testing.T) {
+	news := &fakeNews{}
+	news.set(1, time.Time{})
+	h := start(t, func(c *Config) { c.News = news })
+	h.ui.click(IDNotifications)
+	if got := <-h.opened; got != "http://127.0.0.1:4300/auth/launch#t=secret&open=notifications" {
+		t.Errorf("opened %q", got)
 	}
 }

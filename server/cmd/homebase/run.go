@@ -26,6 +26,7 @@ import (
 	notifyhub "github.com/ATP-MiNTo/HomeBase/server/internal/hub"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/logging"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/netguard"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/notices"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proxy"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/registry"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/secrets"
@@ -162,6 +163,11 @@ func run(ctx context.Context, o options, e env) (runErr error) {
 	if err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
+	// New notifications, for the tray's dot and the Settings slider (read once, then kept in memory).
+	news, err := notices.Load(ctx, notices.Config{Store: db, Publisher: hub, Log: log, Now: e.clock})
+	if err != nil {
+		return fmt.Errorf("notifications: %w", err)
+	}
 	// GitHub sign-in, the repository list and clones (TECH_SPEC 10, 7.5, 7.6). Outbound HTTP goes
 	// through netguard only; git gets the token through askpass, for one command at a time.
 	httpClient := guard.Client()
@@ -193,7 +199,7 @@ func run(ctx context.Context, o options, e env) (runErr error) {
 		return fmt.Errorf("load apps: %w", err)
 	}
 	hub.SetSnapshot(apps.LogSnapshot)
-	notifier := notifyhub.New(notifyhub.Config{Store: db, Apps: apps, Tokens: hubTokens, Publisher: hub,
+	notifier := notifyhub.New(notifyhub.Config{Store: db, Apps: apps, Tokens: hubTokens, Publisher: hub, Notices: news,
 		Log: log, Clock: e.clock, Rand: e.rand})
 	apps.SetObserver(notifier)
 	// Deferred before stopApps, so it runs after every app stopped and before the database closes:
@@ -239,6 +245,7 @@ func run(ctx context.Context, o options, e env) (runErr error) {
 		GitHub:        gitHubService{signIn, addRepos},
 		Open:          openService{apps, notifier},
 		Notifications: db,
+		Notices:       news,
 		Hub:           hubAPI,
 		Proxy:         proxy.New(apps, log),
 		Events:        hub,
@@ -269,6 +276,8 @@ func run(ctx context.Context, o options, e env) (runErr error) {
 	waitTray := e.tray.attach(ctx, tray.Config{
 		Apps:        apps,
 		Events:      hub,
+		News:        news,
+		Now:         e.clock,
 		HomeURL:     func() string { return launchURL(launcher.Current()) },
 		Open:        e.open,
 		Quit:        quit,

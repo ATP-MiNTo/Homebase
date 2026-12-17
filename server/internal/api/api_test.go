@@ -24,6 +24,7 @@ type rig struct {
 	cookie   string
 	csrf     string
 	proxied  []string
+	clock    *testutil.Clock
 }
 
 func newRig(t *testing.T, mutate ...func(*api.Config)) *rig {
@@ -40,7 +41,7 @@ func newRig(t *testing.T, mutate ...func(*api.Config)) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{launcher: l}
+	r := &rig{launcher: l, clock: clock}
 	cfg := api.Config{
 		Version:  "1.2.3",
 		Sessions: auth.NewSessions(make([]byte, 32), clock.Now, rnd, db, discard),

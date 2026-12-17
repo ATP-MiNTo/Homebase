@@ -10,6 +10,10 @@ import (
 // Setting keys.
 const (
 	SettingAppsDir = "apps_dir"
+	// SettingNotifyWindow is how many minutes a notification counts as new (package notices).
+	SettingNotifyWindow = "notify_window_minutes"
+	// SettingNotificationsSeen is when the owner last opened Notifications, in Unix seconds.
+	SettingNotificationsSeen = "notifications_seen_at"
 )
 
 // GetSetting decodes the JSON value of key into dst. It returns ErrNotFound when the key is unset.

@@ -72,15 +72,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderHome() {
+function renderHome(props: { openNotifications?: boolean } = {}) {
   return render(
     <QueryClientProvider client={makeQueryClient()}>
-      <Home version="0.2.0" />
+      <Home version="0.2.0" {...props} />
     </QueryClientProvider>,
   );
 }
 
 describe('Home', () => {
+  it('opens the Notifications drawer on arrival when the launch link asked for it', async () => {
+    renderHome({ openNotifications: true });
+    expect(await screen.findByRole('dialog', { name: 'Notifications' })).toBeInTheDocument();
+  });
+
+  it('keeps the Notifications drawer closed otherwise', async () => {
+    renderHome();
+    await screen.findByRole('region', { name: 'Apps' });
+    expect(screen.queryByRole('dialog', { name: 'Notifications' })).toBeNull();
+  });
+
   it('puts apps in their sections with their status', async () => {
     renderHome();
     const review = await screen.findByRole('region', { name: 'New, review before running' });

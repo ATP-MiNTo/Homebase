@@ -54,7 +54,7 @@ func (h *fakeHost) Quit() {
 
 type fakeUI struct{ h *fakeHost }
 
-func (fakeUI) SetState(tray.State)        {}
+func (fakeUI) SetIcon(tray.State, bool)   {}
 func (fakeUI) SetTooltip(string)          {}
 func (fakeUI) SetOnClick(func(id string)) {}
 func (u fakeUI) SetMenu(items []tray.Item) {

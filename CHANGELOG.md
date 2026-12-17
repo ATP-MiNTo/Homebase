@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.13.0] - 2026-12-17
+
+- The tray icon is a new "H tile" with four looks: grey outline when nothing runs, green when an
+  app builds, updates or runs, red with an exclamation mark when an app failed, and a red dot in
+  the corner on the grey and green looks while there are new notifications. A failed app hides the
+  dot. The Windows icon now has 16, 20, 24 and 32 px.
+- A notification is new while it is younger than a window and newer than the last time you opened
+  Notifications. While some are new, the tray menu shows "Notifications: N new" above the running
+  apps, the tooltip says how many, and choosing it opens HomeBase with the Notifications drawer
+  open. The dot goes away on its own when the window runs out.
+- Settings has a slider, "Show the tray dot for new notifications for": 10, 15, 20, 30, 45 minutes,
+  1 hour, 1 hour 30 minutes or 2 hours (30 minutes by default). Opening Notifications clears the
+  dot.
+- `GET /api/settings` also returns `notifyWindowMinutes`, `PUT /api/settings/notify-window` changes
+  it and `POST /api/notifications/seen` marks everything seen. A new `news` SSE event carries the
+  count.
+
 ## [0.12.0] - 2026-12-17
 
 - Settings has a box, "Start HomeBase when I sign in". Turned on, HomeBase registers a login item

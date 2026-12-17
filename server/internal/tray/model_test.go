@@ -70,7 +70,7 @@ func TestBuild(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			v := Build(gen.AppList{Apps: tc.apps}, tc.quitting)
+			v := Build(gen.AppList{Apps: tc.apps}, 0, tc.quitting)
 			if v.State != tc.state {
 				t.Errorf("state %v, want %v", v.State, tc.state)
 			}
@@ -85,7 +85,7 @@ func TestBuild(t *testing.T) {
 }
 
 func TestBuildItemIDs(t *testing.T) {
-	v := Build(gen.AppList{Apps: []gen.App{app("a", gen.Running)}}, false)
+	v := Build(gen.AppList{Apps: []gen.App{app("a", gen.Running)}}, 0, false)
 	var ids []string
 	for _, it := range v.Items {
 		if !it.Separator {
@@ -105,18 +105,67 @@ func TestBuildItemIDs(t *testing.T) {
 }
 
 func TestViewEqual(t *testing.T) {
-	a := Build(gen.AppList{Apps: []gen.App{app("a", gen.Running)}}, false)
-	same := Build(gen.AppList{Apps: []gen.App{app("a", gen.Running)}}, false)
+	a := Build(gen.AppList{Apps: []gen.App{app("a", gen.Running)}}, 0, false)
+	same := Build(gen.AppList{Apps: []gen.App{app("a", gen.Running)}}, 0, false)
 	if !a.Equal(same) {
 		t.Error("equal views differ")
 	}
 	for name, other := range map[string]View{
 		"state":   {State: Failed, Tooltip: a.Tooltip, Items: a.Items},
+		"dot":     {State: a.State, Dot: true, Tooltip: a.Tooltip, Items: a.Items},
 		"tooltip": {State: a.State, Tooltip: "x", Items: a.Items},
-		"items":   Build(gen.AppList{}, false),
+		"items":   Build(gen.AppList{}, 0, false),
 	} {
 		if a.Equal(other) {
 			t.Errorf("views differing in %s are equal", name)
+		}
+	}
+}
+
+func TestBuildNews(t *testing.T) {
+	tests := []struct {
+		name     string
+		apps     []gen.App
+		news     int
+		quitting bool
+		state    State
+		dot      bool
+		tooltip  string
+		want     []string
+	}{
+		{"idle with news", nil, 3, false, Idle, true, "HomeBase is running, 3 new notifications", []string{
+			"HomeBase is running (off)", "-", "Notifications: 3 new", "-", "Open HomeBase", "Stop all apps (off)", "-", "Quit HomeBase"}},
+		{"one new", nil, 1, false, Idle, true, "HomeBase is running, 1 new notification", []string{
+			"HomeBase is running (off)", "-", "Notifications: 1 new", "-", "Open HomeBase", "Stop all apps (off)", "-", "Quit HomeBase"}},
+		{"running with news: before the apps", []gen.App{app("a", gen.Running)}, 2, false, Running, true,
+			"HomeBase is running, 1 app, 2 new notifications", []string{
+				"HomeBase is running, 1 app (off)", "-", "Notifications: 2 new", "Open App a", "-", "Open HomeBase",
+				"Stop all apps", "-", "Quit HomeBase and stop 1 app"}},
+		{"failed hides the dot, keeps the item", []gen.App{app("a", gen.Failed)}, 2, false, Failed, false,
+			"HomeBase is running, 1 app failed, 2 new notifications", []string{
+				"HomeBase is running, 1 app failed (off)", "-", "Notifications: 2 new", "-", "Open HomeBase",
+				"Stop all apps (off)", "-", "Quit HomeBase"}},
+		{"no news, no dot", []gen.App{app("a", gen.Running)}, 0, false, Running, false,
+			"HomeBase is running, 1 app", []string{
+				"HomeBase is running, 1 app (off)", "-", "Open App a", "-", "Open HomeBase", "Stop all apps", "-",
+				"Quit HomeBase and stop 1 app"}},
+		{"quitting drops the item", []gen.App{app("a", gen.Running)}, 2, true, Running, false, "HomeBase is quitting", []string{
+			"HomeBase is quitting (off)", "-", "Open HomeBase (off)", "Stop all apps (off)", "-", "Quit HomeBase and stop 1 app (off)"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v := Build(gen.AppList{Apps: tc.apps}, tc.news, tc.quitting)
+			if v.State != tc.state || v.Dot != tc.dot || v.Tooltip != tc.tooltip {
+				t.Errorf("state %v dot %v tooltip %q", v.State, v.Dot, v.Tooltip)
+			}
+			if got := labels(v.Items); !slices.Equal(got, tc.want) {
+				t.Errorf("menu\n got %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+	for _, it := range Build(gen.AppList{}, 1, false).Items {
+		if it.ID == IDNotifications && it.Disabled {
+			t.Error("the Notifications item is disabled")
 		}
 	}
 }

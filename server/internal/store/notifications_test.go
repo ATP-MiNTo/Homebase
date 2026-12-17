@@ -194,3 +194,30 @@ func TestNotificationsTrim(t *testing.T) {
 		t.Fatal("trim kept the wrong delivered rows")
 	}
 }
+
+func TestNotificationTimesSince(t *testing.T) {
+	s, _, clock := open(t)
+	ctx := context.Background()
+	start := clock.Now()
+	if got, err := s.NotificationTimesSince(ctx, start, 10); err != nil || len(got) != 0 {
+		t.Fatalf("empty: %v %v", got, err)
+	}
+	if _, err := s.InsertNotifications(ctx, []store.NewNotification{msg("m1", "b"), msg("m2", "c")}, 500); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(time.Hour)
+	if _, err := s.InsertNotifications(ctx, []store.NewNotification{msg("m3", "b")}, 500); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.NotificationTimesSince(ctx, start, 10)
+	if err != nil || len(got) != 3 || !got[2].Equal(start.Truncate(time.Second)) || !got[0].Equal(start.Add(time.Hour).Truncate(time.Second)) {
+		t.Fatalf("all: %v %v", got, err)
+	}
+	if got, err := s.NotificationTimesSince(ctx, start.Add(time.Minute), 10); err != nil || len(got) != 1 {
+		t.Fatalf("since a minute later: %v %v", got, err)
+	}
+	// The limit keeps the newest: only the one an hour later.
+	if got, err := s.NotificationTimesSince(ctx, start, 1); err != nil || len(got) != 1 || !got[0].Equal(start.Add(time.Hour).Truncate(time.Second)) {
+		t.Fatalf("limit 1: %v %v", got, err)
+	}
+}
