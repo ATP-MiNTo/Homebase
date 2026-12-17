@@ -14,7 +14,7 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
 ## Data model
 
 - `runs` rows: pid, process group or job pid, process start time, port, commit, update outcome,
-  start, ready and end times, exit code. Last 50 per app.
+  start, ready and end times, exit code, mode (`source` or `desktop`). Last 50 per app.
 - `apps.last_good_commit`: the commit of the last run that became ready.
 - `<data-dir>/logs/<id>/last.log`: the log of the current or last run, at most 5 MB.
 - `App` fields: `state`, `message`, `exitCode`, `lastLines` (last 50 lines of a failed run),
@@ -30,7 +30,7 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
 - [server/internal/proc](../../server/internal/proc) - `Start` in a process group (Unix,
   `Setpgid`, Linux `Pdeathsig`) or a Job Object (Windows: created suspended, assigned, resumed
   with `NtResumeProcess`), `Process.Stop` (SIGTERM or CTRL_BREAK, 10 s, then kill the group or
-  job), `StartTime`, `Alive`, `StopGroup`, `PortHolder`.
+  job; for a `GUI` program on Windows WM_CLOSE to its windows first, CTRL_BREAK when it has none), `StartTime`, `Alive`, `StopGroup`, `PortHolder`.
 - [server/internal/tools/tools.go](../../server/internal/tools/tools.go) - cached tool versions,
   `Check` against `requires`, detected again once when a check fails.
 - [server/internal/supervisor/lifecycle.go](../../server/internal/supervisor/lifecycle.go) -
@@ -67,7 +67,10 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
    below 500, then stops checking: state `running`, run marked ready, `last_good_commit` stored.
    After 10 minutes the start fails and the process tree is stopped.
 5. The process ends: the run gets its exit code; a stop gives `stopped`; exit 0 gives `stopped`
-   with the code; anything else `failed` with the last 50 lines. A proxied app that ended before it
+   with the code; anything else `failed` with the last 50 lines. A desktop run that ends before its
+   first health answer with code 75 or 0 is the "already open" handoff: `failed` with "<name> is
+   already open without HomeBase. Close it, then start it here so it gets notifications." and no
+   port retry ([desktop-apps.md](desktop-apps.md)). A proxied app that ended before it
    was ready because another program took its port starts once more on a new port.
 6. Stop: `stopping`, then `Process.Stop`; a start still updating or checking tools is cancelled.
    Git writes of the update (`FastForward`, `Checkout`, `CheckoutDetach`) run on a context that
@@ -107,7 +110,8 @@ None. Tool versions run local commands once per HomeBase run.
 - [server/internal/proc/proc_test.go](../../server/internal/proc/proc_test.go)
 - [server/internal/tools/tools_test.go](../../server/internal/tools/tools_test.go)
 - [server/internal/supervisor/lifecycle_test.go](../../server/internal/supervisor/lifecycle_test.go)
-- [server/internal/supervisor/desktop_test.go](../../server/internal/supervisor/desktop_test.go)
+- [server/internal/supervisor/desktop_test.go](../../server/internal/supervisor/desktop_test.go) -
+  also the already-open handoff and the stored run mode
 - [server/internal/supervisor/hub_test.go](../../server/internal/supervisor/hub_test.go)
 - [server/internal/supervisor/logs_test.go](../../server/internal/supervisor/logs_test.go)
 - [server/internal/api/apps_test.go](../../server/internal/api/apps_test.go)

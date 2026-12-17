@@ -9,7 +9,9 @@ that died are found at start and can be stopped from the page.
 
 ## Data model
 
-- `runs` rows without `ended_at` are the candidates for leftovers.
+- `runs` rows without `ended_at` are the candidates for leftovers. Each carries its `mode`;
+  `Orphan.mode` (`source` or `desktop`) is optional in the API and the page writes
+  "<folder> (desktop app)" for a desktop leftover.
 - API: `POST /api/quit` (202), `GET /api/orphans`, `POST /api/orphans/stop` (204).
 
 ## Code map
@@ -41,12 +43,16 @@ None.
 ## Rules and invariants
 
 - A pid is trusted only with its stored start time, so a reused pid is never stopped.
+- A leftover desktop app is ended like any other: its tree is killed by pid, with no WM_CLOSE (its
+  window cannot be asked once HomeBase has lost the run).
 - On Windows the Job Object ends the whole tree when HomeBase dies, so leftovers are rare there.
 
 ## Tests
 
 - [server/internal/supervisor/lifecycle_test.go](../../server/internal/supervisor/lifecycle_test.go)
-  (`TestOrphansFromAnEarlierRun`)
+  (`TestOrphansFromAnEarlierRun`, including the mode of a leftover)
+- [web/src/screens/Home.test.tsx](../../web/src/screens/Home.test.tsx) (the leftover notice names a
+  desktop app)
 - [web/src/screens/Run.test.tsx](../../web/src/screens/Run.test.tsx) (quit dialog keys)
 - [e2e/specs/quit.spec.ts](../../e2e/specs/quit.spec.ts) - Esc, backdrop and Enter, then HomeBase
   and its apps are gone.

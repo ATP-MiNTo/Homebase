@@ -523,6 +523,7 @@ components:
         folder: { type: string }
         pid: { type: integer }
         startedAt: { type: string, format: date-time }
+        mode: { $ref: '#/components/schemas/RunMode' }
     Tool:
       type: object
       additionalProperties: false

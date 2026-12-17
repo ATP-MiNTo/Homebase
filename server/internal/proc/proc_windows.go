@@ -22,6 +22,7 @@ type tree struct {
 	mu  sync.Mutex
 	job windows.Handle
 	pid int
+	gui bool
 }
 
 func (p *Process) start() error {
@@ -69,12 +70,60 @@ func (p *Process) start() error {
 		return fail(fmt.Errorf("resume process: NTSTATUS 0x%x", r))
 	}
 	p.PID, p.Group = pid, int64(pid)
-	p.tree = tree{job: job, pid: pid}
+	p.tree = tree{job: job, pid: pid, gui: p.gui}
 	p.StartTime, _ = processStartTime(h)
 	return nil
 }
 
+var (
+	user32                       = windows.NewLazySystemDLL("user32.dll")
+	procEnumWindows              = user32.NewProc("EnumWindows")
+	procGetWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
+	procPostMessageW             = user32.NewProc("PostMessageW")
+)
+
+const wmClose = 0x0010
+
+// enumWindowsCallback is created once at package level: Go never frees a callback made by
+// syscall.NewCallback and caps them per process (about 2000), so making one per call would
+// eventually panic in a long-running HomeBase. The per-call state lives in package-level
+// variables, not in lParam: a pointer to a stack variable carried as a uintptr could go stale if
+// the goroutine stack moves while EnumWindows runs the callback. enumMu is held for the whole
+// EnumWindows call, so the variables belong to one call at a time; stops are rare, so
+// serialising them is fine.
+var enumWindowsCallback = syscall.NewCallback(enumWindowsProc)
+
+var (
+	enumMu    sync.Mutex
+	enumPID   uint32 // target pid of the call in progress
+	enumFound int    // windows closed by the call in progress
+)
+
+func enumWindowsProc(hwnd, _ uintptr) uintptr {
+	var owner uint32
+	_, _, _ = procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&owner)))
+	if owner == enumPID {
+		if r, _, _ := procPostMessageW.Call(hwnd, wmClose, 0, 0); r != 0 {
+			enumFound++
+		}
+	}
+	return 1 // keep enumerating
+}
+
+// closeWindows posts WM_CLOSE to every top-level window owned by pid and returns how many it
+// found. A window that ignores the message is ended by the job kill after the grace period.
+func closeWindows(pid uint32) int {
+	enumMu.Lock()
+	defer enumMu.Unlock()
+	enumPID, enumFound = pid, 0
+	_, _, _ = procEnumWindows.Call(enumWindowsCallback, 0)
+	return enumFound
+}
+
 func (t *tree) interrupt() error {
+	if t.gui && closeWindows(uint32(t.pid)) > 0 { //nolint:gosec // pid from the OS
+		return nil
+	}
 	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(t.pid)) //nolint:gosec // pid from the OS
 }
 

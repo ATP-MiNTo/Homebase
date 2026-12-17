@@ -46,15 +46,20 @@ const list: AppList = {
 
 const original = list.apps[0]!;
 
+let orphans: { runId: number; folder: string; pid: number; startedAt: string; mode?: string }[] =
+  [];
 let calls: { method: string; url: string; body?: string }[] = [];
 
 beforeEach(() => {
   calls = [];
+  orphans = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ method: init?.method ?? 'GET', url, body: init?.body as string | undefined });
+      if (url === '/api/orphans')
+        return new Response(JSON.stringify({ orphans: orphans }), { status: 200 });
       if (url === '/api/apps')
         return new Response(JSON.stringify(list), { status: 200, headers: { ETag: '"v3"' } });
       return new Response(null, { status: 204 });
@@ -177,5 +182,17 @@ describe('Home', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('names a leftover desktop app as one', async () => {
+    orphans = [
+      { runId: 1, folder: 'illusion', pid: 10, startedAt: '2026-12-17T09:00:00Z', mode: 'desktop' },
+      { runId: 2, folder: 'room', pid: 11, startedAt: '2026-12-17T09:00:00Z', mode: 'source' },
+      { runId: 3, folder: 'old', pid: 12, startedAt: '2026-12-17T09:00:00Z' },
+    ];
+    renderHome();
+    expect(await screen.findByText(/are still running/)).toHaveTextContent(
+      'illusion (desktop app), room, old.',
+    );
   });
 });

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.1] - 2026-12-17
+
+- Stopping a desktop app on Windows now asks its windows to close (WM_CLOSE) first, because a
+  program with windows and no console cannot be reached by Ctrl+Break. After the grace period it is
+  ended as before.
+- When a desktop build is already open without HomeBase and its second launch exits with code 75 (or
+  0 before it answers), the card says "<app> is already open without HomeBase. Close it, then start
+  it here so it gets notifications." instead of "stopped".
+- The run mode (source or desktop) is stored with each run. The card keeps its mode after HomeBase
+  restarts, and the leftover notice names a desktop app. The `Orphan` API object gains an optional
+  `mode`.
+
 ## [0.10.0] - 2026-12-15
 
 - HomeBase can start an installed desktop build of an app instead of its start command. A new

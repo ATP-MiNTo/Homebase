@@ -29,7 +29,14 @@ func main() {
 	hubRecord := flag.String("hub-record", "", "append the body of each signed POST to --hub-webhook to this file")
 	hubWebhook := flag.String("hub-webhook", "/homebase/notify", "path that takes hub messages when --hub-record is set")
 	openPath := flag.String("open-path", "", "serve POST on this path: the signed open call of an app with its own sign-in")
+	window := flag.Bool("window", false, "Windows only: create a hidden top-level window and exit 0 when it gets WM_CLOSE")
 	flag.Parse()
+
+	// TESTAPP_EXIT sets --exit from the environment, for a run whose arguments the test does not
+	// control (a desktop build is always started with exactly --port N).
+	if v, err := strconv.Atoi(os.Getenv("TESTAPP_EXIT")); err == nil {
+		*exit = v
+	}
 
 	fmt.Println("testapp starting")
 	fmt.Println("args=" + strings.Join(os.Args[1:], " "))
@@ -41,6 +48,12 @@ func main() {
 	fmt.Println("HOMEBASE_HUB_URL=" + os.Getenv("HOMEBASE_HUB_URL"))
 	if os.Getenv("HOMEBASE_HUB_TOKEN") != "" {
 		fmt.Println("hub token set")
+	}
+	if *window {
+		if err := startWindow(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(5)
+		}
 	}
 	if *sleep {
 		time.Sleep(time.Hour)

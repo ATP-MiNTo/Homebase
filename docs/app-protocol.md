@@ -169,5 +169,11 @@ At least one key is required and no other key is allowed.
 - HomeBase expands `%LOCALAPPDATA%`, `%ProgramFiles%` and `~` itself. The file must be a regular file,
   and after following links it must still be inside that install folder, or it is not used.
 - The path is part of the approval. The owner sees "Runs the installed program at <path>".
+- Stop on Windows asks the program's top-level windows to close (WM_CLOSE) and waits up to 10 seconds
+  before ending it. Handle the close request and exit. On macOS and Linux it gets SIGTERM.
+- If the app is already open without HomeBase, a second launch usually hands over to that copy and
+  exits. Exit with code 75 in that case. Exit 0 before the first health answer is read the same way.
+  HomeBase then shows "<app name> is already open without HomeBase. Close it, then start it here so it
+  gets notifications." The copy that was already open has no hub token, so it cannot get notifications.
 - A HomeBase from before this field refuses a `homebase.json` with a `desktop` object (unknown field),
   and lists the app as invalid. Use it only with a HomeBase that has it.

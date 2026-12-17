@@ -481,6 +481,7 @@ func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, com
 		Path: command[0], Args: args, Dir: dir,
 		Env:    appEnv(os.Environ(), proxyrules.AppAddress(man.ID, man.Port), hubToken),
 		Stdout: stdout, Stderr: stderr,
+		GUI: mode == modeDesktop,
 	})
 	if err != nil {
 		m.revokeToken(man.ID)
@@ -492,7 +493,7 @@ func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, com
 	started := m.cfg.Clock()
 	runID, err := m.cfg.Store.InsertRun(context.WithoutCancel(ctx), store.Run{
 		Folder: a.entry.Folder, PID: p.PID, Group: p.Group, ProcStartTime: p.StartTime, Port: port,
-		Commit: commit, UpdateOutcome: outcome, StartedAt: started,
+		Commit: commit, UpdateOutcome: outcome, Mode: string(mode), StartedAt: started,
 	})
 	if err != nil {
 		m.cfg.Log.Error("store run", "err", err)
@@ -523,6 +524,10 @@ func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, com
 	})
 }
 
+// handoffCode is the exit code of a desktop build that passed its launch to an already open copy
+// (app-protocol.md, section 6).
+const handoffCode = 75
+
 func logLine(s string) string { return "[homebase] " + s }
 
 func exitText(code int) string {
@@ -547,7 +552,10 @@ func (m *Manager) finish(a *app, r *run, code int, mayRetry bool, retry func()) 
 		}
 	}
 	m.mu.Lock()
-	portLost := !r.stopping && !r.ready && mayRetry && portTaken(r.port)
+	// A desktop build that hands its launch to a copy that is already open ends before its first
+	// health answer with code 75, or 0.
+	handoff := r.mode == modeDesktop && !r.stopping && !r.timedOut && !r.ready && (code == handoffCode || code == 0)
+	portLost := !handoff && !r.stopping && !r.ready && mayRetry && portTaken(r.port)
 	if portLost {
 		r.id, r.proc = 0, nil
 		m.mu.Unlock()
@@ -564,6 +572,10 @@ func (m *Manager) finish(a *app, r *run, code int, mayRetry bool, retry func()) 
 		a.lastLines = m.logsOf(r.man.ID).tail(LastLines)
 	case r.stopping:
 		a.state, a.message = gen.Stopped, ""
+	case handoff:
+		a.state = gen.Failed
+		a.message = r.man.Name + " is already open without HomeBase. Close it, then start it here so it gets notifications."
+		a.lastLines = m.logsOf(r.man.ID).tail(LastLines)
 	case code == 0:
 		a.state, a.message = gen.Stopped, exitText(code)
 	default:

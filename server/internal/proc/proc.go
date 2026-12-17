@@ -24,6 +24,9 @@ type Spec struct {
 	Env    []string
 	Stdout io.Writer
 	Stderr io.Writer
+	// GUI says the program has top-level windows and may have no console. On Windows, Stop then
+	// asks its windows to close first (WM_CLOSE). Other systems ignore it: SIGTERM already works.
+	GUI bool
 }
 
 // Process is a started process tree.
@@ -36,6 +39,7 @@ type Process struct {
 	StartTime int64
 
 	cmd  *exec.Cmd
+	gui  bool
 	tree tree
 	done chan struct{}
 
@@ -57,7 +61,7 @@ func Start(spec Spec) (*Process, error) {
 	cmd.Stdout = spec.Stdout
 	cmd.Stderr = spec.Stderr
 	cmd.WaitDelay = WaitDelay
-	p := &Process{cmd: cmd, done: make(chan struct{}), code: ExitUnknown}
+	p := &Process{cmd: cmd, gui: spec.GUI, done: make(chan struct{}), code: ExitUnknown}
 	if err := p.start(); err != nil {
 		return nil, err
 	}

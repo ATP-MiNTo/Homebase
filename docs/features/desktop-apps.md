@@ -22,12 +22,15 @@ program has its own window and updates itself. HomeBase does not install the pro
 - `approval.Input.Desktop`: the unexpanded path for this OS, `omitempty`, placed before
   `notifications`, so an app without a desktop path keeps the fingerprint it had before
   ([approval.md](approval.md)).
-- `runs.update_outcome` holds `desktop_app` for a desktop run. `runs.commit` is empty.
+- `runs.update_outcome` holds `desktop_app` for a desktop run. `runs.commit` is empty. `runs.mode`
+  (migration 0003) holds `source` or `desktop`.
 - `App` fields in `api/openapi.yaml`: `desktop` (the unexpanded path for this OS, absent when the
   manifest names none), `desktopAvailable` (the file was found at the last scan, folder change or
   Start) and `runMode` (`source` or `desktop`, the mode of the current or last run, absent before
   the first start). `UpdateOutcome` gains `desktop_app`.
-- In memory per app: `desktopOK` and `lastMode`; per run: `mode`.
+- In memory per app: `desktopOK` and `lastMode`; per run: `mode`. `lastMode` is seeded at load from
+  the latest stored run of each folder (the one `LatestRuns` read), so the card keeps its mode after
+  a restart of HomeBase. `Orphan.mode` tells a leftover desktop app.
 
 ## Code map
 
@@ -61,7 +64,14 @@ program has its own window and updates itself. HomeBase does not install the pro
    no `Git.Head`. It checks the approval and the id again, sets the update outcome `desktop_app`,
    and `spawn` starts the resolved absolute path with exactly `--port N`, in the app folder, with
    the same environment as a source run (`HOMEBASE`, `HOMEBASE_URL`, the run's hub token).
-   Health, ready, stop and exit handling are the same as for a source run.
+   Health, ready and exit handling are the same as for a source run. `spawn` sets `proc.Spec.GUI`.
+   Stop on Windows posts WM_CLOSE to the program's top-level windows (`EnumWindows`, `PostMessageW`),
+   waits up to the grace period, then kills the job as before. A program with no window gets the
+   CTRL_BREAK path. Unix still sends SIGTERM.
+   A desktop run that ends before its first health answer with code 75 or 0 is the handoff to an
+   already open copy: state `failed`, message "<name> is already open without HomeBase. Close it,
+   then start it here so it gets notifications.", no port retry. Exit 0 after ready, or after a stop,
+   is a normal stop.
 4. Source run: `markSource` records the mode and, when the scan had promised a desktop build that
    is gone, puts the card back to `updating`; then `prepare`, tools and spawn as in
    [running.md](running.md).
@@ -95,7 +105,9 @@ None. A desktop run makes no `git fetch`.
   then the app's own page through the proxy.
 - No update outcome other than `desktop_app`, and no "Run last working version" offer, for a desktop
   run; the stored last working commit is left as it was.
-- `proc`, `registry`, `hub`, `proxy` and `gitops` are unchanged.
+- A GUI program has no console, so CTRL_BREAK cannot reach it; WM_CLOSE is the way a window is asked
+  to end. A window that ignores it is killed with the job after the grace period.
+- `registry`, `hub`, `proxy` and `gitops` are unchanged.
 
 ## Tests
 
@@ -106,9 +118,16 @@ None. A desktop run makes no `git fetch`.
 - [server/internal/supervisor/desktop_test.go](../../server/internal/supervisor/desktop_test.go) -
   `chooseMode`, `resolveDesktop` (both OS families on a temporary root, links out of the root), a
   desktop run with the test app (arguments, no git, no tool check), fallback to a source run,
-  availability checked at Start, the approval of the path, no last working version.
+  availability checked at Start, the approval of the path, no last working version, the
+  already-open handoff (exit 75 and 0, not for exit 3, not for a source run that exits 0), the run
+  mode surviving a restart.
+- [server/internal/proc/proc_windows_test.go](../../server/internal/proc/proc_windows_test.go) -
+  `TestStopGUIClosesWindows`: the test app's hidden window (`--window`) closes on WM_CLOSE and Stop
+  returns well before the grace period with exit code 0. Runs on Windows only; CI covers it there.
+- [server/internal/store/store_test.go](../../server/internal/store/store_test.go) - migration to
+  `runs.mode`.
 - [web/src/screens/Run.test.tsx](../../web/src/screens/Run.test.tsx),
-  [Home.test.tsx](../../web/src/screens/Home.test.tsx) and
+  [Home.test.tsx](../../web/src/screens/Home.test.tsx) (also "(desktop app)" for a leftover) and
   [appStatus.test.ts](../../web/src/screens/appStatus.test.ts) - no tab for a desktop start, the
   own-window line, the approval line, the update text.
 - No end-to-end spec: the e2e fakes have no desktop program yet.
