@@ -60,6 +60,7 @@ flowchart LR
 - The hub is for apps, not the browser: `/hub/v1` answers on `127.0.0.1:4300` to a per-run bearer
   token and refuses requests with `Origin` or `Sec-Fetch-Site`. The GitHub token never reaches an
   app; an app's own hub token is the only HomeBase secret it gets.
+- Only `autostart` writes login items (a LaunchAgent, an autostart entry or a Run key value).
 - Only `tray` touches the system tray. It follows the SSE hub and calls the supervisor and launcher
   in-process, never the HTTP API.
 - Data changes reach the page over SSE. The page never polls.
@@ -83,3 +84,4 @@ flowchart LR
 | Open apps with their own sign-in | [features/open-sign-in.md](features/open-sign-in.md) | Built |
 | Desktop apps (installed builds) | [features/desktop-apps.md](features/desktop-apps.md) | Built |
 | Tray icon | [features/tray.md](features/tray.md) | Built |
+| Start at login | [features/start-at-login.md](features/start-at-login.md) | Built |

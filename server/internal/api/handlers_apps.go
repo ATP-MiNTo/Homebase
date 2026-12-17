@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/autostart"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/settings"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/supervisor"
 )
@@ -104,7 +105,11 @@ func (h *handlers) GetSettings(ctx context.Context, _ gen.GetSettingsRequestObje
 	if err != nil {
 		return nil, err
 	}
-	return gen.GetSettings200JSONResponse(s), nil
+	item, err := h.loginItem()
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetSettings200JSONResponse{AppsDir: s.AppsDir, LoginItem: item}, nil
 }
 
 func (h *handlers) PutSettings(ctx context.Context, req gen.PutSettingsRequestObject) (gen.PutSettingsResponseObject, error) {
@@ -120,4 +125,39 @@ func (h *handlers) PutSettings(ctx context.Context, req gen.PutSettingsRequestOb
 		return nil, err
 	}
 	return gen.PutSettings200JSONResponse(s), nil
+}
+
+// loginItem reads the login item once. Without a service the setting is not supported.
+func (h *handlers) loginItem() (gen.LoginItem, error) {
+	if h.cfg.LoginItem == nil {
+		return gen.LoginItem{}, nil
+	}
+	st, err := h.cfg.LoginItem.Status()
+	if err != nil {
+		return gen.LoginItem{}, err
+	}
+	return gen.LoginItem{Supported: st.Supported, Enabled: st.Enabled, Current: st.Current}, nil
+}
+
+func (h *handlers) PutStartAtLogin(ctx context.Context, req gen.PutStartAtLoginRequestObject) (gen.PutStartAtLoginResponseObject, error) {
+	if h.cfg.LoginItem == nil {
+		return nil, problem(http.StatusConflict, codeLoginUnsupported, loginUnsupported)
+	}
+	var err error
+	if req.Body.Enabled {
+		err = h.cfg.LoginItem.Enable()
+	} else {
+		err = h.cfg.LoginItem.Disable()
+	}
+	if err == nil {
+		var item gen.LoginItem
+		if item, err = h.loginItem(); err == nil {
+			return gen.PutStartAtLogin200JSONResponse(item), nil
+		}
+	}
+	if errors.Is(err, autostart.ErrUnsupported) {
+		return nil, problem(http.StatusConflict, codeLoginUnsupported, loginUnsupported)
+	}
+	h.cfg.Log.ErrorContext(ctx, "start at login", "enabled", req.Body.Enabled, "err", err)
+	return nil, problem(http.StatusInternalServerError, codeLoginFailed, "The login item could not be changed.")
 }

@@ -37,7 +37,9 @@ type Config struct {
 	Store    *store.Store
 	Apps     Apps
 	Settings SettingsService
-	GitHub   GitHubService
+	// LoginItem is nil when the start-at-login setting is not offered.
+	LoginItem LoginItemService
+	GitHub    GitHubService
 	// Open serves GET /api/apps/{id}/open, the Open link of apps with their own sign-in.
 	Open OpenService
 	// Notifications is the delivery log shown to the owner.

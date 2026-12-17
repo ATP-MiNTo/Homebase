@@ -87,6 +87,20 @@ HomeBase runs, opens the page or a running app, stops all apps and quits. Start 
 to hide it. On Linux the icon needs a desktop with a StatusNotifier host (KDE, or GNOME with the
 AppIndicator extension); elsewhere HomeBase runs without it.
 
+### Start at login
+
+In Settings, tick **Start HomeBase when I sign in**. HomeBase then starts at every sign-in with
+only the tray icon, and the page opens from the tray menu. It uses the same binary and the same
+`--data-dir` and `--apps-dir` you started it with; if HomeBase moves, turn the box off and on again.
+Untick it to remove the login item. On Windows a console window may flash briefly at sign-in, then HomeBase runs in the tray. On macOS
+the login item carries the `PATH` HomeBase had when you ticked the box, so Homebrew tools are found.
+
+### Log file
+
+HomeBase writes its log to the terminal and to `logs/homebase.log` in the data folder
+(`~/.homebase` by default), readable by you only. At 5 MB the file moves to `homebase.log.1` and a
+new one starts, so the log never takes more than about 10 MB.
+
 ### Stopping
 
 Press **Quit HomeBase** on the page, or choose it in the tray menu. It lists the apps that will stop, and Enter confirms. Closing

@@ -29,7 +29,7 @@ front of every app, on `127.0.0.1` only.
 - Dev servers with live reload. Apps are served as built versions.
 - Installing Go, Node, pnpm or git for me.
 - Hosting, remote access, multiple users or sync between computers.
-- Native window or start at login. (A tray icon is built; see [features/tray.md](features/tray.md).)
+- Native window. (A tray icon is built, see [features/tray.md](features/tray.md), and so is start at login, see [features/start-at-login.md](features/start-at-login.md).)
 - Safari support (`*.localhost` names are not confirmed to work there).
 - Docker or other container runtimes.
 
@@ -139,6 +139,7 @@ HomeBase never stashes, resets, discards changes, switches branches or force-upd
 ### 5.10 Settings
 
 - Apps folder path.
+- Start HomeBase when I sign in, on or off.
 - GitHub sign-in and sign-out.
 - Per app: forget approval, clear logs, open folder.
 

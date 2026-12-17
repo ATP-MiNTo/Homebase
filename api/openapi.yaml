@@ -192,10 +192,10 @@ paths:
       operationId: getSettings
       responses:
         '200':
-          description: Settings
+          description: Settings and the state of the login item
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Settings' }
+              schema: { $ref: '#/components/schemas/SettingsState' }
         default: { $ref: '#/components/responses/Problem' }
     put:
       operationId: putSettings
@@ -210,6 +210,21 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Settings' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/settings/start-at-login:
+    put:
+      operationId: putStartAtLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StartAtLogin' }
+      responses:
+        '200':
+          description: The login item after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginItem' }
         default: { $ref: '#/components/responses/Problem' }
   /api/setup:
     get:
@@ -538,6 +553,27 @@ components:
       required: [appsDir]
       properties:
         appsDir: { type: string, minLength: 1, maxLength: 1024 }
+    SettingsState:
+      type: object
+      additionalProperties: false
+      required: [appsDir, loginItem]
+      properties:
+        appsDir: { type: string }
+        loginItem: { $ref: '#/components/schemas/LoginItem' }
+    LoginItem:
+      type: object
+      additionalProperties: false
+      required: [supported, enabled, current]
+      properties:
+        supported: { type: boolean }
+        enabled: { type: boolean }
+        current: { type: boolean }
+    StartAtLogin:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
     Setup:
       type: object
       additionalProperties: false

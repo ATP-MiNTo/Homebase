@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
-import { useRevokeAll, useSaveSettings, useSettings } from '../api/hooks';
-import { Button, Drawer, Notice, Row, Stack, TextField } from '../ui';
+import { useRevokeAll, useSaveSettings, useSetStartAtLogin, useSettings } from '../api/hooks';
+import type { LoginItem } from '../api/types';
+import { Button, Checkbox, Drawer, Notice, Row, Stack, TextField } from '../ui';
 import { GitHubSettings } from './GitHubSettings';
 
 export interface SettingsDrawerProps {
@@ -41,6 +42,28 @@ function AppsFolderForm({ initial }: { initial: string }) {
   );
 }
 
+function StartAtLogin({ item }: { item: LoginItem }) {
+  const set = useSetStartAtLogin();
+  if (!item.supported) return null;
+  return (
+    <Stack>
+      <Checkbox
+        label="Start HomeBase when I sign in"
+        hint="HomeBase starts in the tray, without opening the browser."
+        checked={item.enabled}
+        disabled={set.isPending}
+        onChange={(e) => set.mutate(e.target.checked)}
+      />
+      {item.enabled && !item.current ? (
+        <Notice tone="info">
+          HomeBase moved since this was turned on. Turn it off and on again to update it.
+        </Notice>
+      ) : null}
+      {set.isError ? <Notice tone="danger">{set.error.message}</Notice> : null}
+    </Stack>
+  );
+}
+
 export function SettingsDrawer({ onClose }: SettingsDrawerProps) {
   const settings = useSettings();
   const revoke = useRevokeAll();
@@ -48,6 +71,7 @@ export function SettingsDrawer({ onClose }: SettingsDrawerProps) {
     <Drawer title="Settings" onClose={onClose}>
       <Stack>
         {settings.data ? <AppsFolderForm initial={settings.data.appsDir} /> : null}
+        {settings.data ? <StartAtLogin item={settings.data.loginItem} /> : null}
         {settings.isError ? <Notice tone="danger">{settings.error.message}</Notice> : null}
         <GitHubSettings />
         <Row>

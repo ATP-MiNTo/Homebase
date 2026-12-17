@@ -260,6 +260,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/start-at-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["putStartAtLogin"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/setup": {
         parameters: {
             query?: never;
@@ -543,6 +559,18 @@ export interface components {
         };
         Settings: {
             appsDir: string;
+        };
+        SettingsState: {
+            appsDir: string;
+            loginItem: components["schemas"]["LoginItem"];
+        };
+        LoginItem: {
+            supported: boolean;
+            enabled: boolean;
+            current: boolean;
+        };
+        StartAtLogin: {
+            enabled: boolean;
         };
         Setup: {
             configured: boolean;
@@ -993,13 +1021,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Settings */
+            /** @description Settings and the state of the login item */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Settings"];
+                    "application/json": components["schemas"]["SettingsState"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -1025,6 +1053,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Settings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putStartAtLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartAtLogin"];
+            };
+        };
+        responses: {
+            /** @description The login item after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginItem"];
                 };
             };
             default: components["responses"]["Problem"];

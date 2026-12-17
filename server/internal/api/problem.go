@@ -28,7 +28,11 @@ const (
 	codeUpstream          = "upstream_error"
 	codeCloneFailed       = "clone_failed"
 	codeRevealUnsupported = "reveal_failed"
+	codeLoginUnsupported  = "login_item_unsupported"
+	codeLoginFailed       = "login_item_failed"
 )
+
+const loginUnsupported = "Start at sign-in is not available on this system."
 
 // problemError is returned by a handler to answer with an application/problem+json response.
 type problemError struct {
