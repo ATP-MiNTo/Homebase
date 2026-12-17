@@ -20,9 +20,16 @@ var (
 	procGetMessage   = user32.NewProc("GetMessageW")
 	procTranslateMsg = user32.NewProc("TranslateMessage")
 	procDispatchMsg  = user32.NewProc("DispatchMessageW")
+	procPostMessage  = user32.NewProc("PostMessageW")
 )
 
-const wmClose = 0x0010
+const (
+	wmClose        = 0x0010
+	wmQuitApp      = 0x8000 // WM_APP
+	wsPopup        = 0x80000000
+	wsVisible      = 0x10000000
+	wsExToolWindow = 0x00000080
+)
 
 type wndClassEx struct {
 	size       uint32
@@ -50,14 +57,25 @@ type msg struct {
 	pt      point
 }
 
-// startWindow creates a hidden top-level window with its own message loop, the way a desktop app
-// has one. The process exits with code 0 when the window gets WM_CLOSE.
-func startWindow() error {
+// startWindow creates the windows of a desktop app with their own message loop. All are 0x0, so
+// nothing shows on the screen: the app window (hidden unless visible is set) and, like Tauri, a
+// visible tool window that the app quits through. A visible app window also comes with a hidden
+// helper window. The process exits with code 0 when only the app window gets WM_CLOSE, and with
+// code 3 when a helper gets it.
+func startWindow(visible bool) error {
 	ready := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
+		var appWindow, toolWindow uintptr
 		proc := syscall.NewCallback(func(hwnd windows.Handle, m uint32, w, l uintptr) uintptr {
-			if m == wmClose {
+			switch {
+			case m == wmClose && uintptr(hwnd) == appWindow:
+				_, _, _ = procPostMessage.Call(toolWindow, wmQuitApp, 0, 0)
+				return 0
+			case m == wmClose:
+				fmt.Println("helper window closed")
+				os.Exit(3)
+			case m == wmQuitApp:
 				fmt.Println("window closed")
 				os.Exit(0)
 			}
@@ -71,11 +89,32 @@ func startWindow() error {
 			ready <- fmt.Errorf("register class: %w", err)
 			return
 		}
-		hwnd, _, err := procCreateWindow.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
-			0, 0, 0, 0, 0, 0, 0, 0, 0) // not visible: no WS_VISIBLE
-		if hwnd == 0 {
-			ready <- fmt.Errorf("create window: %w", err)
+		create := func(exStyle, style uintptr) (uintptr, error) {
+			hwnd, _, err := procCreateWindow.Call(exStyle, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
+				wsPopup|style, 0, 0, 0, 0, 0, 0, 0, 0)
+			if hwnd == 0 {
+				return 0, fmt.Errorf("create window: %w", err)
+			}
+			return hwnd, nil
+		}
+		var appStyle uintptr
+		if visible {
+			appStyle = wsVisible
+		}
+		var err error
+		if appWindow, err = create(0, appStyle); err != nil {
+			ready <- err
 			return
+		}
+		if toolWindow, err = create(wsExToolWindow, wsVisible); err != nil {
+			ready <- err
+			return
+		}
+		if visible {
+			if _, err = create(0, 0); err != nil {
+				ready <- err
+				return
+			}
 		}
 		ready <- nil
 		var m msg

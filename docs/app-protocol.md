@@ -229,9 +229,10 @@ run, so never print a secret.
 
 ### Stop and close
 
-- Windows: HomeBase posts WM_CLOSE to the program's top-level windows, waits 10 seconds, then ends the
-  whole job. Handle the close and exit. Keep the window a real top-level window: under HomeBase do not
-  hide to the tray on close. A program with no top-level window is ended at once, without the wait.
+- Windows: HomeBase posts WM_CLOSE to the program's visible top-level windows (the hidden ones when none
+  is visible), waits 10 seconds, then ends the whole job. Handle the close and exit. Owned windows and
+  tool windows (`WS_EX_TOOLWINDOW`) are not closed, so the main window must be neither. Under HomeBase
+  do not hide to the tray on close. A program with no such window is ended at once, without the wait.
 - macOS and Linux: SIGTERM to the process group, then SIGKILL after 10 seconds. Handle SIGTERM and exit.
   On macOS the app must quit, not just close its window.
 - A leftover run from an earlier HomeBase is ended with SIGTERM and then SIGKILL on macOS and Linux and

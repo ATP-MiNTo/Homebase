@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.14.2] - 2026-12-18
+
+- Fixed: on Windows, stopping a Tauri desktop app (from the tray, the page or Quit) hung for 10 seconds
+  and then killed it, and the run ended with exit code 1. HomeBase now closes only the app's own
+  windows and leaves its helper windows alone, so the app quits by itself at once.
+
 ## [0.14.1] - 2026-12-17
 
 - Fixed: on Windows, every app start skipped its update because `git fetch` failed with a

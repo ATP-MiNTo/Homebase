@@ -80,9 +80,19 @@ var (
 	procEnumWindows              = user32.NewProc("EnumWindows")
 	procGetWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
 	procPostMessageW             = user32.NewProc("PostMessageW")
+	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
+	procGetWindow                = user32.NewProc("GetWindow")
+	procGetWindowLongW           = user32.NewProc("GetWindowLongW")
 )
 
-const wmClose = 0x0010
+const (
+	wmClose        = 0x0010
+	gwOwner        = 4
+	wsExToolWindow = 0x00000080
+)
+
+// gwlExStyle is GWL_EXSTYLE (-20) as the 32-bit int GetWindowLongW takes.
+var gwlExStyle = uintptr(0xFFFFFFEC)
 
 // enumWindowsCallback is created once at package level: Go never frees a callback made by
 // syscall.NewCallback and caps them per process (about 2000), so making one per call would
@@ -94,30 +104,56 @@ const wmClose = 0x0010
 var enumWindowsCallback = syscall.NewCallback(enumWindowsProc)
 
 var (
-	enumMu    sync.Mutex
-	enumPID   uint32 // target pid of the call in progress
-	enumFound int    // windows closed by the call in progress
+	enumMu      sync.Mutex
+	enumPID     uint32    // target pid of the call in progress
+	enumVisible []uintptr // visible app windows found by the call in progress
+	enumHidden  []uintptr // hidden app windows found by the call in progress
 )
+
+// isAppWindow reports whether hwnd is a window of the app itself. Windows with an owner (dialogs,
+// input method windows) and tool windows, which never show in the taskbar, are helpers of a
+// toolkit. Closing one can break the program: Tauri quits through a message to its tool window
+// "Tao Thread Event Target", so without that window it never ends.
+func isAppWindow(hwnd uintptr) bool {
+	if owner, _, _ := procGetWindow.Call(hwnd, gwOwner); owner != 0 {
+		return false
+	}
+	ex, _, _ := procGetWindowLongW.Call(hwnd, gwlExStyle)
+	return ex&wsExToolWindow == 0
+}
 
 func enumWindowsProc(hwnd, _ uintptr) uintptr {
 	var owner uint32
 	_, _, _ = procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&owner)))
-	if owner == enumPID {
-		if r, _, _ := procPostMessageW.Call(hwnd, wmClose, 0, 0); r != 0 {
-			enumFound++
+	if owner == enumPID && isAppWindow(hwnd) {
+		if visible, _, _ := procIsWindowVisible.Call(hwnd); visible != 0 {
+			enumVisible = append(enumVisible, hwnd)
+		} else {
+			enumHidden = append(enumHidden, hwnd)
 		}
 	}
 	return 1 // keep enumerating
 }
 
-// closeWindows posts WM_CLOSE to every top-level window owned by pid and returns how many it
-// found. A window that ignores the message is ended by the job kill after the grace period.
+// closeWindows posts WM_CLOSE to the app windows of pid and returns how many took it: the visible
+// ones, or the hidden ones when none is visible (an app hidden to the tray). A window that ignores
+// the message is ended by the job kill after the grace period.
 func closeWindows(pid uint32) int {
 	enumMu.Lock()
 	defer enumMu.Unlock()
-	enumPID, enumFound = pid, 0
+	enumPID, enumVisible, enumHidden = pid, nil, nil
 	_, _, _ = procEnumWindows.Call(enumWindowsCallback, 0)
-	return enumFound
+	targets := enumVisible
+	if len(targets) == 0 {
+		targets = enumHidden
+	}
+	closed := 0
+	for _, hwnd := range targets {
+		if r, _, _ := procPostMessageW.Call(hwnd, wmClose, 0, 0); r != 0 {
+			closed++
+		}
+	}
+	return closed
 }
 
 func (t *tree) interrupt() error {

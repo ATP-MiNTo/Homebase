@@ -29,7 +29,8 @@ func main() {
 	hubRecord := flag.String("hub-record", "", "append the body of each signed POST to --hub-webhook to this file")
 	hubWebhook := flag.String("hub-webhook", "/homebase/notify", "path that takes hub messages when --hub-record is set")
 	openPath := flag.String("open-path", "", "serve POST on this path: the signed open call of an app with its own sign-in")
-	window := flag.Bool("window", false, "Windows only: create a hidden top-level window and exit 0 when it gets WM_CLOSE")
+	window := flag.Bool("window", false, "Windows only: create an app window and helper windows; exit 0 when the app window gets WM_CLOSE, 3 when a helper does")
+	windowHidden := flag.Bool("window-hidden", false, "Windows only: like --window, with the app window hidden")
 	flag.Parse()
 
 	// TESTAPP_EXIT sets --exit from the environment, for a run whose arguments the test does not
@@ -49,8 +50,8 @@ func main() {
 	if os.Getenv("HOMEBASE_HUB_TOKEN") != "" {
 		fmt.Println("hub token set")
 	}
-	if *window {
-		if err := startWindow(); err != nil {
+	if *window || *windowHidden {
+		if err := startWindow(!*windowHidden); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(5)
 		}
