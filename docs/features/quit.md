@@ -4,7 +4,8 @@ Status: Built. PRD: [5.9](../PRD.md#59-quitting-homebase). Spec: [8.6](../TECH_S
 
 ## Purpose
 
-Quit stops every app HomeBase started, then exits. Apps left running by an earlier HomeBase run
+Quit stops every app HomeBase started, then exits. The page's Quit button and the tray icon's
+Quit item ([tray.md](tray.md)) lead to the same cancel. Apps left running by an earlier HomeBase run
 that died are found at start and can be stopped from the page.
 
 ## Data model
@@ -31,9 +32,11 @@ that died are found at start and can be stopped from the page.
    backdrop click cancels and focus returns to the Quit button.
 2. `POST /api/quit` answers 202, then cancels the root context; `run` calls `StopAll`, shuts the
    server down and exits. The page shows that HomeBase stopped and closes its event stream.
-3. At start, `scanOrphans` reads every open run once: a live pid with the same start time is a
+3. The tray's "Quit HomeBase" item calls the same root cancel as `POST /api/quit`, without the
+   dialog; its label already names the apps that will stop.
+4. At start, `scanOrphans` reads every open run once: a live pid with the same start time is a
    leftover; the rest are closed in one statement.
-4. "Stop leftover apps" ends each tree in parallel (`proc.StopGroup`: the process group on Unix,
+5. "Stop leftover apps" ends each tree in parallel (`proc.StopGroup`: the process group on Unix,
    `taskkill /T` on Windows) and closes their runs in one statement.
 
 ## Outside calls

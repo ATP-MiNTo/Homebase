@@ -54,7 +54,15 @@ export class HomeBase {
     const env = { ...process.env, HOME: this.home, USERPROFILE: this.home };
     const proc = spawn(
       join(BIN, exe('homebase')),
-      ['--data-dir', join(this.root, 'data'), '--no-browser', '--fake', '--fake-repos', this.repos],
+      [
+        '--data-dir',
+        join(this.root, 'data'),
+        '--no-browser',
+        '--no-tray',
+        '--fake',
+        '--fake-repos',
+        this.repos,
+      ],
       { env, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     this.proc = proc;

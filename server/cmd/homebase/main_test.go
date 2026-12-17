@@ -17,6 +17,12 @@ func TestParseFlags(t *testing.T) {
 	if o, _ := parseFlags([]string{"--apps-dir", "/tmp/apps"}, io.Discard); o.appsDir != "/tmp/apps" {
 		t.Fatalf("apps dir %q", o.appsDir)
 	}
+	if o, _ := parseFlags(nil, io.Discard); o.noTray {
+		t.Error("the tray is on by default")
+	}
+	if o, err := parseFlags([]string{"--no-tray"}, io.Discard); err != nil || !o.noTray {
+		t.Errorf("--no-tray: %+v, %v", o, err)
+	}
 	if _, err := parseFlags([]string{"extra"}, io.Discard); err == nil {
 		t.Fatal("extra argument accepted")
 	}

@@ -11,16 +11,21 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/ATP-MiNTo/HomeBase/server/internal/secrets"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/tray"
 )
 
 var version = "dev"
 
 const defaultDataDir = "~/.homebase"
+
+// The tray runs its event loop on the main goroutine, and macOS needs that to be the main thread.
+func init() { runtime.LockOSThread() }
 
 func main() {
 	if isAskpass(os.Args[1:], os.Getenv("HOMEBASE_GIT_TOKEN")) {
@@ -34,8 +39,7 @@ func main() {
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	err = run(ctx, opts, env{
+	code := execute(ctx, opts, env{
 		stdout:  os.Stdout,
 		stderr:  os.Stderr,
 		open:    openBrowser,
@@ -43,17 +47,16 @@ func main() {
 		rand:    rand.Reader,
 		version: version,
 		prompt:  secrets.TerminalPrompter(os.Stdin, os.Stderr),
-	})
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "homebase:", err)
-		os.Exit(1)
-	}
+	}, tray.NewHost(), run)
+	stop()
+	os.Exit(code)
 }
 
 type options struct {
 	dataDir   string
 	appsDir   string
 	noBrowser bool
+	noTray    bool
 }
 
 // extraFlags registers build-specific flags. The e2e build adds --fake.
@@ -66,6 +69,7 @@ func parseFlags(args []string, out io.Writer) (options, error) {
 	fs.StringVar(&o.dataDir, "data-dir", defaultDataDir, "directory for the lock, token, database and logs")
 	fs.StringVar(&o.appsDir, "apps-dir", "", "apps folder used until one is saved in Settings (default ~/HomeBase/apps)")
 	fs.BoolVar(&o.noBrowser, "no-browser", false, "print the launch URL instead of opening the browser")
+	fs.BoolVar(&o.noTray, "no-tray", false, "do not show the system tray or menu bar icon")
 	if extraFlags != nil {
 		extraFlags(fs, &o)
 	}

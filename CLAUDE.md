@@ -6,18 +6,19 @@ A local web page that lists my web app projects and starts any of them in one cl
 
 ## Repo map
 
-Built in 0.10.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
+Built in 0.11.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
 approval, list, settings), M3 (start, stop, health, logs, proxy, quit, leftover apps), M4
 (update on start, rollback), M5 (GitHub sign-in, Add from GitHub, clone) and M6 (e2e fakes,
-Playwright flows), the notification hub that lets apps notify each other (0.8.0), and desktop launch
-mode, where an app's installed desktop build runs instead of its start command (0.10.0).
+Playwright flows), the notification hub that lets apps notify each other (0.8.0), desktop launch
+mode, where an app's installed desktop build runs instead of its start command (0.10.0), and the
+tray icon (0.11.0).
 RightRoom-3D is not yet on the protocol.
 
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.
   `api/hub-openapi.yaml` is the apps' own contract for the notification hub (Go types only).
 - `server/` - Go module. `cmd/homebase` (main), `internal/{api,auth,secrets,netguard,logging,store,
   events,manifest,approval,update,proxyrules,hubrules,hub,registry,supervisor,gitops,settings,proc,
-  tools,proxy,github}`.
+  tools,proxy,github,tray}`.
   `internal/testutil/testapp` is the small app the process tests run.
 - `web/` - Vite + React + TypeScript page, TanStack Query, embedded into the binary.
   `src/theme` tokens, `src/ui` presentational components, `src/screens`, `src/api`.
@@ -41,7 +42,7 @@ RightRoom-3D is not yet on the protocol.
 ## Commands
 
 ```sh
-scripts/start.sh [--data-dir DIR] [--apps-dir DIR] [--no-browser]   # build if needed, run, open the browser
+scripts/start.sh [--data-dir DIR] [--apps-dir DIR] [--no-browser] [--no-tray]   # build if needed, run, open the browser
 pnpm install                    # once, from the repo root (workspace: web, e2e)
 pnpm gen                        # regenerate Go and TS code from api/openapi.yaml and api/hub-openapi.yaml
 go test -race ./...             # from server/ (needs cgo for -race; CI runs it on three systems)
@@ -84,7 +85,7 @@ pnpm e2e                        # Playwright against the -tags e2e binary (PW_CH
 `manifest`, `approval`, `update`, `proxyrules` and `hubrules` are pure: no network, no file system,
 no processes, no clock. Only `gitops` runs git. Only `supervisor` and `proc` start or stop app
 processes. Only `store` touches SQLite. Only `auth` and `github` make outbound HTTP calls, through
-`netguard`; `hub` also calls out (webhooks and the `open` path), but only to the loopback port of an app HomeBase started. `web/src/screens` never call `fetch`; `web/src/ui` never imports from `api/`.
+`netguard`; `hub` also calls out (webhooks and the `open` path), but only to the loopback port of an app HomeBase started. Only `tray` touches the system tray; it calls the supervisor and launcher in-process, never the HTTP API. `web/src/screens` never call `fetch`; `web/src/ui` never imports from `api/`.
 
 ## Testing
 

@@ -22,7 +22,9 @@ The page works in Chrome, Edge and Firefox. Safari is not supported.
 - Node 22 or newer, and pnpm 10 (run `corepack enable`).
 - git.
 
-Node and pnpm are needed only to build the page. The result is embedded in the binary.
+Node and pnpm are needed only to build the page. The result is embedded in the binary. On macOS the
+menu bar icon needs a C compiler (Xcode command line tools: `xcode-select --install`); without one
+HomeBase builds and runs with no icon.
 
 ## Getting started
 
@@ -62,6 +64,7 @@ Every option is passed to the start script, which hands it to the binary.
 | `--apps-dir DIR` | `Connector/` in the repository | The folder whose subfolders are apps. Once you change it in Settings, the saved folder wins |
 | `--data-dir DIR` | `~/.homebase` | Where HomeBase keeps its lock, database, logs and secrets |
 | `--no-browser` | off | Print the launch address instead of opening the browser |
+| `--no-tray` | off | Do not show the tray or menu bar icon |
 
 The port is fixed at 4300 and has no flag. If something else holds it, HomeBase does not start and
 says so; it never moves to another port.
@@ -77,9 +80,16 @@ says so; it never moves to another port.
 - The launch address contains a one-time token in its fragment. The browser opens it for you. With
   `--no-browser` HomeBase prints it.
 
+### Tray icon
+
+While HomeBase runs, an icon shows in the system tray (menu bar on macOS). Its menu says whether
+HomeBase runs, opens the page or a running app, stops all apps and quits. Start with `--no-tray`
+to hide it. On Linux the icon needs a desktop with a StatusNotifier host (KDE, or GNOME with the
+AppIndicator extension); elsewhere HomeBase runs without it.
+
 ### Stopping
 
-Press **Quit HomeBase** on the page. It lists the apps that will stop, and Enter confirms. Closing
+Press **Quit HomeBase** on the page, or choose it in the tray menu. It lists the apps that will stop, and Enter confirms. Closing
 the browser tab does not stop HomeBase. Ctrl+C in the terminal stops HomeBase and every app it
 started, without the dialog. If HomeBase ever dies and leaves apps running, the page offers to stop
 them at the next start.

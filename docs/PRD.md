@@ -29,7 +29,7 @@ front of every app, on `127.0.0.1` only.
 - Dev servers with live reload. Apps are served as built versions.
 - Installing Go, Node, pnpm or git for me.
 - Hosting, remote access, multiple users or sync between computers.
-- Native window, tray icon or start at login.
+- Native window or start at login. (A tray icon is built; see [features/tray.md](features/tray.md).)
 - Safari support (`*.localhost` names are not confirmed to work there).
 - Docker or other container runtimes.
 
