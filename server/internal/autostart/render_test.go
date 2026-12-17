@@ -141,7 +141,7 @@ func TestRenderPlistPath(t *testing.T) {
 	if RenderRunValue(it) != RenderRunValue(withPath) {
 		t.Error("the Run value must not carry PATH")
 	}
-	if err := (Item{Program: "/h", Path: "a\nb"}).Validate(); err == nil {
+	if err := (Item{Program: absPath("h"), Path: "a\nb"}).Validate(); err == nil {
 		t.Error("control character in Path accepted")
 	}
 }
@@ -244,12 +244,12 @@ func TestItemValidate(t *testing.T) {
 		item Item
 		ok   bool
 	}{
-		{Item{Program: "/bin/homebase", Args: []string{"--no-browser"}}, true},
+		{Item{Program: absPath("bin", "homebase"), Args: []string{"--no-browser"}}, true},
 		{Item{Program: "homebase"}, false},
 		{Item{Program: ""}, false},
-		{Item{Program: "/bin/homebase", Args: []string{"a\nExec=evil"}}, false},
-		{Item{Program: "/bin/home\x00base"}, false},
-		{Item{Program: "/bin/homebase", Args: []string{"a\x7fb"}}, false},
+		{Item{Program: absPath("bin", "homebase"), Args: []string{"a\nExec=evil"}}, false},
+		{Item{Program: absPath("bin", "home\x00base")}, false},
+		{Item{Program: absPath("bin", "homebase"), Args: []string{"a\x7fb"}}, false},
 	}
 	for _, c := range cases {
 		if err := c.item.Validate(); (err == nil) != c.ok {

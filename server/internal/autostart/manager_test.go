@@ -8,7 +8,14 @@ import (
 	"testing"
 )
 
-var testItem = Item{Program: "/opt/homebase/homebase", Args: []string{"--no-browser"}}
+// absPath returns an absolute path for the running OS from slash-separated elements: it is
+// rooted at the temp directory's volume, so filepath.IsAbs accepts it on Windows too.
+func absPath(elem ...string) string {
+	root := filepath.VolumeName(os.TempDir()) + string(filepath.Separator)
+	return filepath.Join(append([]string{root}, elem...)...)
+}
+
+var testItem = Item{Program: absPath("opt", "homebase", "homebase"), Args: []string{"--no-browser"}}
 
 func TestManagerLifecycle(t *testing.T) {
 	home := t.TempDir()
@@ -53,7 +60,7 @@ func TestManagerLifecycle(t *testing.T) {
 				t.Errorf("leftover files: %v", es)
 			}
 
-			moved := newManager(Item{Program: "/elsewhere/homebase", Args: testItem.Args}, c.b)
+			moved := newManager(Item{Program: absPath("elsewhere", "homebase"), Args: testItem.Args}, c.b)
 			if st, _ := moved.Status(); st != (Status{Supported: true, Enabled: true}) {
 				t.Errorf("moved binary: %+v", st)
 			}
