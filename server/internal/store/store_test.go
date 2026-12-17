@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -196,5 +197,61 @@ func TestSessionsAndOAuthStates(t *testing.T) {
 	}
 	if _, err := s.ConsumeOAuthState(ctx, h); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal("consumed twice")
+	}
+}
+
+func TestMigrateRunModeFromVersionTwo(t *testing.T) {
+	clock := testutil.NewClock()
+	path := filepath.Join(t.TempDir(), "data.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`); err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"0001_init.sql", "0002_hub.sql"} {
+		body, err := os.ReadFile(filepath.Join("migrations", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(body)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO schema_migrations (version, applied_at) VALUES (?, 1)`, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO apps (folder, first_seen_at) VALUES ('old', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO runs (app_folder, pid, port, started_at) VALUES ('old', 7, 5000, 100)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	s, err := store.Open(path, clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	ctx := context.Background()
+	runs, err := s.ListRuns(ctx, "old")
+	if err != nil || len(runs) != 1 || runs[0].Mode != "source" {
+		t.Fatalf("old run: %+v %v", runs, err)
+	}
+	id, err := s.InsertRun(ctx, store.Run{Folder: "old", PID: 8, Port: 5001, StartedAt: clock.Now(), Mode: "desktop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest, err := s.LatestRuns(ctx)
+	if err != nil || latest["old"].ID != id || latest["old"].Mode != "desktop" {
+		t.Fatalf("latest: %+v %v", latest, err)
+	}
+	if _, err := s.InsertRun(ctx, store.Run{Folder: "old", PID: 9, Port: 5002, StartedAt: clock.Now()}); err != nil {
+		t.Fatalf("empty mode must be stored as source: %v", err)
+	}
+	if _, err := s.InsertRun(ctx, store.Run{Folder: "old", PID: 9, Port: 5002, StartedAt: clock.Now(), Mode: "other"}); err == nil {
+		t.Fatal("an unknown mode must be refused by the CHECK")
 	}
 }

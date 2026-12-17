@@ -258,7 +258,11 @@ func (m *Manager) Orphans() []gen.Orphan {
 	defer m.mu.Unlock()
 	out := make([]gen.Orphan, 0, len(m.orphans))
 	for _, r := range m.orphans {
-		out = append(out, gen.Orphan{RunId: r.ID, Folder: r.Folder, Pid: r.PID, StartedAt: r.StartedAt})
+		o := gen.Orphan{RunId: r.ID, Folder: r.Folder, Pid: r.PID, StartedAt: r.StartedAt}
+		if r.Mode == string(modeSource) || r.Mode == string(modeDesktop) {
+			o.Mode = ptr(gen.RunMode(r.Mode))
+		}
+		out = append(out, o)
 	}
 	return out
 }

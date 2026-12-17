@@ -392,7 +392,7 @@ func TestOrphansFromAnEarlierRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Stop(time.Second)
-	if _, err := db.InsertRun(ctx, store.Run{Folder: "left", PID: p.PID, Group: p.Group, ProcStartTime: p.StartTime, StartedAt: time.Now()}); err != nil {
+	if _, err := db.InsertRun(ctx, store.Run{Folder: "left", PID: p.PID, Group: p.Group, ProcStartTime: p.StartTime, StartedAt: time.Now(), Mode: "desktop"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.InsertRun(ctx, store.Run{Folder: "gone", PID: 999999, ProcStartTime: 1, StartedAt: time.Now()}); err != nil {
@@ -404,7 +404,7 @@ func TestOrphansFromAnEarlierRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := m.Orphans()
-	if len(o) != 1 || o[0].Folder != "left" || o[0].Pid != p.PID {
+	if len(o) != 1 || o[0].Folder != "left" || o[0].Pid != p.PID || o[0].Mode == nil || *o[0].Mode != gen.Desktop {
 		t.Fatalf("orphans %+v", o)
 	}
 	if open, _ := db.OpenRuns(ctx); len(open) != 1 {

@@ -12,7 +12,10 @@ in the data dir (`~/.homebase` by default).
 - `data.db`, tables `schema_migrations`, `settings`, `apps`, `runs`, `sessions`, `oauth_states`
   as in the spec, and `notifications` (migration `0002_hub.sql`, see
   [notifications.md](notifications.md)). Indexes `apps_id`, `runs_app_started`, `runs_ended`,
-  `notifications_inbox`, `notifications_status`.
+  `notifications_inbox`, `notifications_status`. Migration `0003_run_mode.sql` adds
+  `runs.mode` (`source` or `desktop`, `NOT NULL DEFAULT 'source'` with a CHECK, which SQLite allows
+  in `ALTER TABLE ... ADD COLUMN` on a STRICT table). Runs from before it read as `source`. The
+  manager reads `LatestRuns` once at load to give each app its last mode.
 - `vault.enc` sealed with keychain item `vault.key` of service `homebase`, or the passphrase file
   when there is no keychain. Items: `github.oauth.client`, `github.token`, `session.key`.
 
@@ -55,7 +58,8 @@ None.
 
 ## Tests
 
-- [server/internal/store/store_test.go](../../server/internal/store/store_test.go)
+- [server/internal/store/store_test.go](../../server/internal/store/store_test.go) - also the
+  migration of a version 2 database to `runs.mode`
 - [server/internal/store/notifications_test.go](../../server/internal/store/notifications_test.go)
 - [server/internal/secrets/secrets_test.go](../../server/internal/secrets/secrets_test.go) and
   [vault_test.go](../../server/internal/secrets/vault_test.go)

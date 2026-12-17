@@ -148,7 +148,10 @@ export function Home({ version, notice, noticeFailed }: HomeProps) {
                 {orphans.data.length === 1
                   ? 'An app from an earlier HomeBase run is still running: '
                   : `${orphans.data.length} apps from an earlier HomeBase run are still running: `}
-                {orphans.data.map((o) => o.folder).join(', ')}.
+                {orphans.data
+                  .map((o) => (o.mode === 'desktop' ? `${o.folder} (desktop app)` : o.folder))
+                  .join(', ')}
+                .
               </span>
               <Row>
                 <Button

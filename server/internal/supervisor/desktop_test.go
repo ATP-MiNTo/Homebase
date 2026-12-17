@@ -9,10 +9,12 @@ import (
 	"runtime"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/manifest"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/registry"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/testutil"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/update"
 )
@@ -376,5 +378,99 @@ func TestLastGoodStartIsASourceRun(t *testing.T) {
 	}
 	if err := d.m.StartLastGood(context.Background(), "illusion"); !errors.Is(err, ErrNoLastGood) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// A desktop build that hands its launch to a copy that is already open ends before its first
+// health answer with code 75, or 0. That is a failure with its own message, not a stop.
+func TestDesktopAlreadyOpenHandoff(t *testing.T) {
+	for _, code := range []string{"75", "0"} {
+		t.Run("exit "+code, func(t *testing.T) {
+			t.Setenv("TESTAPP_EXIT", code)
+			d := newDesktopRig(t, true)
+			d.add(t, "illusion", winPath)
+			if err := d.m.Start(context.Background(), "illusion"); err != nil {
+				t.Fatal(err)
+			}
+			a := d.wait(t, "illusion", gen.Failed)
+			want := "App illusion is already open without HomeBase. Close it, then start it here so it gets notifications."
+			if a.Message == nil || *a.Message != want {
+				t.Fatalf("message %v", a.Message)
+			}
+			if a.RunMode == nil || *a.RunMode != gen.Desktop {
+				t.Fatalf("mode %+v", a.RunMode)
+			}
+		})
+	}
+}
+
+// Any other exit before ready keeps the ordinary failure text, and a source run that exits 0 is
+// still a stop.
+func TestHandoffRuleIsForDesktopRunsOnly(t *testing.T) {
+	t.Run("desktop exit 3", func(t *testing.T) {
+		t.Setenv("TESTAPP_EXIT", "3")
+		d := newDesktopRig(t, true)
+		d.add(t, "illusion", winPath)
+		if err := d.m.Start(context.Background(), "illusion"); err != nil {
+			t.Fatal(err)
+		}
+		a := d.wait(t, "illusion", gen.Failed)
+		if a.Message == nil || *a.Message != "The app ended before it was ready: the app exited with code 3." {
+			t.Fatalf("message %v", a.Message)
+		}
+	})
+	t.Run("source exit 0", func(t *testing.T) {
+		t.Setenv("TESTAPP_EXIT", "0")
+		d := newDesktopRig(t, false) // no build installed: a source run
+		d.add(t, "illusion", winPath)
+		if err := d.m.Start(context.Background(), "illusion"); err != nil {
+			t.Fatal(err)
+		}
+		a := d.wait(t, "illusion", gen.Stopped)
+		if a.RunMode == nil || *a.RunMode != gen.Source || a.Message == nil || *a.Message != "the app exited with code 0" {
+			t.Fatalf("source run: %+v", a)
+		}
+	})
+}
+
+// The mode of the latest run is stored, and a new Manager shows it before the first start; a
+// leftover process is listed with its mode.
+func TestRunModeSurvivesRestart(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	if err := r.db.RecordSeen(ctx, []store.SeenApp{{Folder: "illusion"}, {Folder: "room"}}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, run := range []store.Run{
+		{Folder: "illusion", PID: 1, Port: 5000, StartedAt: now, Mode: "source"},
+		{Folder: "illusion", PID: 2, Port: 5000, StartedAt: now.Add(time.Second), Mode: "desktop"},
+		{Folder: "room", PID: 3, Port: 5001, StartedAt: now},
+	} {
+		id, err := r.db.InsertRun(ctx, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.db.EndRun(ctx, id, now.Add(time.Minute), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m2, err := New(ctx, r.m.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := []string{testutil.TestApp(t)}
+	var entries []registry.Entry
+	for _, id := range []string{"illusion", "room", "fresh"} {
+		entries = append(entries, registry.Entry{Folder: id, HasManifest: true, Manifest: &manifest.Manifest{
+			Protocol: 1, ID: id, Name: id, Branch: "main", Health: "/", Start: manifest.Start{Unix: cmd, Windows: cmd}}})
+	}
+	m2.Replace(r.apps, entries)
+	got := map[string]*gen.RunMode{}
+	for _, a := range m2.List().Apps {
+		got[a.Folder] = a.RunMode
+	}
+	if got["illusion"] == nil || *got["illusion"] != gen.Desktop || got["room"] == nil || *got["room"] != gen.Source || got["fresh"] != nil {
+		t.Fatalf("modes %v %v %v", got["illusion"], got["room"], got["fresh"])
 	}
 }

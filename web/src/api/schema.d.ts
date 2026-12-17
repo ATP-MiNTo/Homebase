@@ -534,6 +534,7 @@ export interface components {
             pid: number;
             /** Format: date-time */
             startedAt: string;
+            mode?: components["schemas"]["RunMode"];
         };
         Tool: {
             name: string;

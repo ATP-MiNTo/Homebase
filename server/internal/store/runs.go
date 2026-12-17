@@ -20,6 +20,7 @@ type Run struct {
 	Port          int
 	Commit        string
 	UpdateOutcome string
+	Mode          string // "source" or "desktop"; "" is stored as source
 	StartedAt     time.Time
 	ReadyAt       time.Time // zero until ready
 	EndedAt       time.Time // zero while running
@@ -29,10 +30,14 @@ type Run struct {
 // InsertRun stores a new run and trims the app's runs to the newest KeepRuns, in one transaction.
 func (s *Store) InsertRun(ctx context.Context, r Run) (int64, error) {
 	var id int64
+	mode := r.Mode
+	if mode == "" {
+		mode = "source"
+	}
 	err := s.Write(ctx, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `INSERT INTO runs (app_folder, pid, pgid_or_job, proc_start_time, port, commit_sha,
-			update_outcome, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-			r.Folder, r.PID, r.Group, r.ProcStartTime, r.Port, r.Commit, r.UpdateOutcome, unix(r.StartedAt)).Scan(&id)
+			update_outcome, mode, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			r.Folder, r.PID, r.Group, r.ProcStartTime, r.Port, r.Commit, r.UpdateOutcome, mode, unix(r.StartedAt)).Scan(&id)
 		if err != nil {
 			return err
 		}
@@ -71,7 +76,7 @@ func (s *Store) EndRuns(ctx context.Context, ids []int64, at time.Time) error {
 }
 
 const runColumns = `id, app_folder, pid, pgid_or_job, proc_start_time, port, commit_sha, update_outcome,
-	started_at, ready_at, ended_at, exit_code`
+	mode, started_at, ready_at, ended_at, exit_code`
 
 // ListRuns returns the runs of folder, newest first.
 func (s *Store) ListRuns(ctx context.Context, folder string) ([]Run, error) {
@@ -113,7 +118,7 @@ func (s *Store) queryRuns(ctx context.Context, q string, args ...any) ([]Run, er
 			code         sql.NullInt64
 		)
 		if err := rows.Scan(&r.ID, &r.Folder, &r.PID, &r.Group, &r.ProcStartTime, &r.Port, &r.Commit, &r.UpdateOutcome,
-			&started, &ready, &ended, &code); err != nil {
+			&r.Mode, &started, &ready, &ended, &code); err != nil {
 			return nil, err
 		}
 		r.StartedAt = fromUnix(started)

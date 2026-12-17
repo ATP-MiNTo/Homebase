@@ -52,6 +52,7 @@ type Store interface {
 	EndRuns(ctx context.Context, ids []int64, at time.Time) error
 	ListRuns(ctx context.Context, folder string) ([]store.Run, error)
 	OpenRuns(ctx context.Context) ([]store.Run, error)
+	LatestRuns(ctx context.Context) (map[string]store.Run, error)
 }
 
 // Topics sends log lines to the tabs that opened an app's log.
@@ -137,6 +138,7 @@ type Manager struct {
 	logs   map[string]*logBuffer // by app id
 
 	orphans []store.Run
+	modes   map[string]runMode // mode of each folder's latest stored run, read at load, used once
 
 	mu       sync.Mutex
 	observer Observer
@@ -180,7 +182,19 @@ func New(ctx context.Context, cfg Config) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{cfg: cfg, ctx: ctx, apps: map[string]*app{}, rows: rows, logs: map[string]*logBuffer{}}
+	// One read for every app: the mode of its latest run, so the card keeps saying "desktop" or
+	// "source" after a restart of HomeBase.
+	latest, err := cfg.Store.LatestRuns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	modes := make(map[string]runMode, len(latest))
+	for folder, r := range latest {
+		if r.Mode == string(modeDesktop) || r.Mode == string(modeSource) {
+			modes[folder] = runMode(r.Mode)
+		}
+	}
+	m := &Manager{cfg: cfg, ctx: ctx, apps: map[string]*app{}, rows: rows, logs: map[string]*logBuffer{}, modes: modes}
 	if err := m.scanOrphans(ctx); err != nil {
 		return nil, err
 	}
@@ -212,7 +226,7 @@ func (m *Manager) Replace(dir string, entries []registry.Entry) {
 	for _, e := range entries {
 		a := m.apps[e.Folder]
 		if a == nil {
-			a = &app{state: gen.Stopped}
+			a = m.newApp(e.Folder)
 		}
 		a.entry = e
 		a.desktopOK = desktop[e.Folder]
@@ -246,13 +260,21 @@ func (m *Manager) Change(e registry.Entry, present bool) {
 	}
 	a, ok := m.apps[e.Folder]
 	if !ok {
-		a = &app{state: gen.Stopped}
+		a = m.newApp(e.Folder)
 		m.apps[e.Folder] = a
 	}
 	a.entry = e
 	a.desktopOK = desktop
 	m.recordSeen([]registry.Entry{e})
 	m.bump(events.Apps, nil)
+}
+
+// newApp makes the record of a folder seen for the first time in this run of HomeBase. It takes
+// the mode of the folder's latest stored run, read once at load. The caller holds mu.
+func (m *Manager) newApp(folder string) *app {
+	a := &app{state: gen.Stopped, lastMode: m.modes[folder]}
+	delete(m.modes, folder)
+	return a
 }
 
 // probeEntries looks for the desktop build of each entry that names one for this OS. It does file
