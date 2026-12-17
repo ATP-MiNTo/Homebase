@@ -32,7 +32,11 @@ beforeEach(() => {
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
       calls.push({ method, url, body: init?.body as string | undefined });
-      if (url === '/api/settings') return json({ appsDir: '/apps' });
+      if (url === '/api/settings')
+        return json({
+          appsDir: '/apps',
+          loginItem: { supported: false, enabled: false, current: false },
+        });
       if (url === '/api/setup') return json(setup);
       if (url === '/api/accounts') return json(accounts);
       if (url.startsWith('/api/github/repos'))

@@ -31,6 +31,7 @@ func main() {
 	if isAskpass(os.Args[1:], os.Getenv("HOMEBASE_GIT_TOKEN")) {
 		os.Exit(askpass(os.Args[1:], os.Stdout))
 	}
+	detachConsole()
 	opts, err := parseFlags(os.Args[1:], os.Stderr)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {

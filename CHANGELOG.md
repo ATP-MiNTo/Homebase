@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.12.0] - 2026-12-17
+
+- Settings has a box, "Start HomeBase when I sign in". Turned on, HomeBase registers a login item
+  that runs the same binary with `--no-browser`, so signing in shows only the tray icon. Turned
+  off, the item is removed. It is a LaunchAgent on macOS, an autostart entry on Linux and a Run key
+  value on Windows. The box is hidden on other systems, and says so when HomeBase moved since it
+  was turned on.
+- `GET /api/settings` also returns the login item's state, and `PUT /api/settings/start-at-login`
+  changes it.
+- HomeBase also writes its log to `logs/homebase.log` in the data folder (readable by you only). At
+  5 MB it moves to `homebase.log.1` and a new file starts.
+- On Windows a console window may flash briefly at a login start, then HomeBase runs in the tray:
+  a HomeBase alone on its console closes that console. Ctrl+C in `start.cmd` is unchanged.
+- On macOS the LaunchAgent sets `PATH` to the one HomeBase had when the box was ticked, so tools
+  from Homebrew (git, Node, pnpm, Go) are found after a login start.
+- A relative `--apps-dir` or `--data-dir` is stored as an absolute path in the login item.
+
 ## [0.11.0] - 2026-12-17
 
 - HomeBase shows an icon in the system tray (menu bar on macOS) while it runs. Its menu shows

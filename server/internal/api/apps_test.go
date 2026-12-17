@@ -10,6 +10,7 @@ import (
 
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/autostart"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/settings"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/supervisor"
 )
@@ -206,5 +207,88 @@ func TestRunEndpoints(t *testing.T) {
 	apps.err = errors.New("boom")
 	if code, _ := write(http.MethodPost, "/api/orphans/stop"); code != 500 {
 		t.Errorf("stop orphans failure %d", code)
+	}
+}
+
+type fakeLogin struct {
+	st   autostart.Status
+	err  error
+	last string
+}
+
+func (f *fakeLogin) Status() (autostart.Status, error) { return f.st, f.err }
+func (f *fakeLogin) Enable() error {
+	f.last = "enable"
+	if f.err == nil {
+		f.st.Enabled, f.st.Current = true, true
+	}
+	return f.err
+}
+func (f *fakeLogin) Disable() error {
+	f.last = "disable"
+	if f.err == nil {
+		f.st.Enabled, f.st.Current = false, false
+	}
+	return f.err
+}
+
+func TestSettingsReportTheLoginItem(t *testing.T) {
+	login := &fakeLogin{st: autostart.Status{Supported: true, Enabled: true}}
+	r := newRig(t, func(c *api.Config) { c.Settings = &fakeSettings{dir: "/apps"}; c.LoginItem = login })
+	r.signIn(t)
+	w := r.do(t, req{path: "/api/settings"})
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"loginItem":{"current":false,"enabled":true,"supported":true}`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+
+	none := newRig(t, func(c *api.Config) { c.Settings = &fakeSettings{dir: "/apps"} })
+	none.signIn(t)
+	if w := none.do(t, req{path: "/api/settings"}); w.Code != 200 || !strings.Contains(w.Body.String(), `"loginItem":{"current":false,"enabled":false,"supported":false}`) {
+		t.Fatalf("without a service: %d %s", w.Code, w.Body)
+	}
+
+	login.err = errors.New("read /Users/x: denied")
+	if w := r.do(t, req{path: "/api/settings"}); w.Code != 500 || strings.Contains(w.Body.String(), "/Users/x") {
+		t.Fatalf("read failure: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPutStartAtLogin(t *testing.T) {
+	login := &fakeLogin{st: autostart.Status{Supported: true}}
+	r := newRig(t, func(c *api.Config) { c.LoginItem = login })
+	r.signIn(t)
+	put := func(body string) *httptest.ResponseRecorder {
+		return r.do(t, req{method: http.MethodPut, path: "/api/settings/start-at-login", body: body, origin: api.HomeOrigin, csrf: r.csrf})
+	}
+	w := put(`{"enabled":true}`)
+	if w.Code != 200 || login.last != "enable" || !strings.Contains(w.Body.String(), `"enabled":true`) || !strings.Contains(w.Body.String(), `"current":true`) {
+		t.Fatalf("enable %d %s", w.Code, w.Body)
+	}
+	if w := put(`{"enabled":false}`); w.Code != 200 || login.last != "disable" || !strings.Contains(w.Body.String(), `"enabled":false`) {
+		t.Fatalf("disable %d %s", w.Code, w.Body)
+	}
+	for _, body := range []string{`{}`, `{"enabled":"yes"}`, `{"enabled":true,"x":1}`} {
+		if w := put(body); w.Code != 400 {
+			t.Errorf("%s: %d", body, w.Code)
+		}
+	}
+	if w := r.do(t, req{method: http.MethodPut, path: "/api/settings/start-at-login", body: `{"enabled":true}`, origin: api.HomeOrigin}); w.Code != 403 {
+		t.Errorf("without CSRF: %d", w.Code)
+	}
+
+	login.err = errors.New(`open /home/other/.config/autostart: permission denied`)
+	w = put(`{"enabled":true}`)
+	if w.Code != 500 || !strings.Contains(w.Body.String(), "login_item_failed") || strings.Contains(w.Body.String(), "/home/other") {
+		t.Fatalf("failure %d %s", w.Code, w.Body)
+	}
+	login.err = autostart.ErrUnsupported
+	if w := put(`{"enabled":true}`); w.Code != 409 || !strings.Contains(w.Body.String(), "login_item_unsupported") {
+		t.Fatalf("unsupported %d %s", w.Code, w.Body)
+	}
+
+	none := newRig(t)
+	none.signIn(t)
+	if w := none.do(t, req{method: http.MethodPut, path: "/api/settings/start-at-login", body: `{"enabled":true}`, origin: api.HomeOrigin, csrf: none.csrf}); w.Code != 409 {
+		t.Fatalf("no service: %d %s", w.Code, w.Body)
 	}
 }

@@ -18,6 +18,8 @@ import type {
   Repo,
   Run,
   Settings,
+  SettingsState,
+  LoginItem,
   Setup,
   Tool,
 } from './types';
@@ -195,7 +197,7 @@ export function useTools(enabled: boolean) {
 export function useSettings() {
   return useQuery({
     queryKey: keys.settings,
-    queryFn: () => request<Settings>('GET', '/api/settings'),
+    queryFn: () => request<SettingsState>('GET', '/api/settings'),
   });
 }
 
@@ -278,7 +280,18 @@ export const useSaveSettings = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (s: Settings) => request<Settings>('PUT', '/api/settings', s),
-    onSuccess: (s) => qc.setQueryData(keys.settings, s),
+    onSuccess: (s) =>
+      qc.setQueryData<SettingsState>(keys.settings, (old) => (old ? { ...old, ...s } : old)),
+  });
+};
+
+export const useSetStartAtLogin = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) =>
+      request<LoginItem>('PUT', '/api/settings/start-at-login', { enabled }),
+    onSuccess: (loginItem) =>
+      qc.setQueryData<SettingsState>(keys.settings, (old) => (old ? { ...old, loginItem } : old)),
   });
 };
 export const useSaveSetup = () =>

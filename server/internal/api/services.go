@@ -5,6 +5,7 @@ import (
 
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/auth"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/autostart"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/github"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/supervisor"
@@ -34,6 +35,14 @@ type Apps interface {
 type SettingsService interface {
 	Get(ctx context.Context) (gen.Settings, error)
 	Put(ctx context.Context, in gen.Settings) (gen.Settings, error)
+}
+
+// LoginItemService is the start-at-login item (package autostart). Enable and Disable return
+// autostart.ErrUnsupported on a system without login items.
+type LoginItemService interface {
+	Status() (autostart.Status, error)
+	Enable() error
+	Disable() error
 }
 
 // GitHubService is GitHub sign-in (package auth), the repository list and cloning (package

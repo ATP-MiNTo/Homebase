@@ -55,7 +55,7 @@ server/                       Go module github.com/ATP-MiNTo/HomeBase/server
   internal/auth/              GitHub sign-in, PAT entry, sessions, launch tokens (from PRDashboards)
   internal/secrets/           keychain-keyed vault and passphrase fallback (from PRDashboards)
   internal/netguard/          outbound host allowlist transport (from PRDashboards)
-  internal/logging/           redacting slog handler (from PRDashboards)
+  internal/logging/           redacting slog handler (from PRDashboards), rotating log file
   internal/store/             SQLite access, migrations/, typed queries
   internal/manifest/          homebase.json parsing and validation (pure)
   internal/approval/          start command fingerprint and approval check (pure)
@@ -71,6 +71,7 @@ server/                       Go module github.com/ATP-MiNTo/HomeBase/server
   internal/tools/             required tool detection and version compare
   internal/github/            repository listing for Add from GitHub
   internal/events/            SSE hub
+  internal/autostart/         login item: LaunchAgent, XDG autostart entry, Run key value
   internal/tray/              tray icon: menu model, controller, systray adapter (build tag notray: none)
   internal/fake/              fake GitHub and test app (build tag e2e only)
   web.go                      go:embed of web/
@@ -109,12 +110,15 @@ Boundaries:
    `server/web`, `go build -trimpath -ldflags "-X main.version=$VERSION" -o bin/homebase`.
 3. Run `bin/homebase` with the script's arguments.
 
+The binary is a console program on every system; a `-H windowsgui` build would stop Ctrl+C from
+reaching it (see [features/start-at-login.md](features/start-at-login.md)).
+
 The scripts never run git.
 
 ### 4.2 Binary
 
 ```text
-homebase [--data-dir ~/.homebase] [--no-browser] [--no-tray]
+homebase [--data-dir ~/.homebase] [--apps-dir DIR] [--no-browser] [--no-tray]
 homebase git-askpass <prompt>     # internal, used by git (section 7.5)
 homebase --fake ...               # e2e build only (`-tags e2e`)
 ```
@@ -135,7 +139,13 @@ homebase --fake ...               # e2e build only (`-tags e2e`)
   the process exits with run's code; when the tray ends, `run` is cancelled. Tray Quit takes the
   same path as `POST /api/quit`. The tray is `fyne.io/systray`: no C compiler on Windows and
   Linux, cgo on macOS.
-- Logs go to stdout as JSON, through the redacting handler.
+- Logs go to stdout and to `<data-dir>/logs/homebase.log` as JSON, through the redacting handler.
+  The file is 0600, opened after the lock, and capped at 5 MB with one rotation to
+  `homebase.log.1`, at open and when a line would cross the cap.
+- Start at login ([features/start-at-login.md](features/start-at-login.md)): the Settings toggle
+  writes a login item (`internal/autostart`) that runs this binary with `--no-browser`, plus
+  `--data-dir` and `--apps-dir` when they were given. It is the only record; there is no database
+  row.
 
 ### 4.3 Launch token and session
 
@@ -514,7 +524,8 @@ Source of truth: `api/openapi.yaml`. Errors are `application/problem+json` with 
 | `POST /api/apps/{id}/reveal` | Open the folder in the OS file manager |
 | `GET /api/orphans`, `POST /api/orphans/stop` | Leftover processes from an earlier run (8.8) |
 | `GET /api/tools` | Detected tool versions (8.1) |
-| `GET/PUT /api/settings` | Settings; changing `apps_dir` triggers a rescan |
+| `GET/PUT /api/settings` | Settings and the login item state; changing `apps_dir` triggers a rescan |
+| `PUT /api/settings/start-at-login` | Turn the login item on or off; returns its state |
 | `GET /api/setup`, `PUT /api/setup/github` | GitHub App client credentials (write only) and callback URL |
 | `GET /api/apps/{id}/open` (not in the OpenAPI file: a redirect) | Open an app with its own sign-in link |
 | `GET /oauth/github/start`, `GET /oauth/github/callback`, `POST /api/oauth/complete` | Sign-in (10.1) |
@@ -630,7 +641,6 @@ GitHub Actions on every pull request:
 
 ## 19. Later
 
-- Start at login.
 - Prebuilt binaries.
 - Branch picker in the page.
 - Dev mode with live reload for an app.

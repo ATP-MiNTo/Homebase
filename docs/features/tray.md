@@ -9,8 +9,9 @@ The menu says whether HomeBase runs, lists the running apps with an Open item ea
 stops every app and quits. The page and the apps still open in the browser; there is no native
 window.
 
-The PRD listed the tray as a non-goal; phase 1 is this icon and its menu. Start at login is still
-later ([TECH_SPEC 19](../TECH_SPEC.md#19-later)).
+The PRD listed the tray as a non-goal; phase 1 is this icon and its menu. Start at login
+([start-at-login.md](start-at-login.md)) runs HomeBase with `--no-browser`, so the tray icon is all
+a sign-in shows.
 
 The menu logic is a pure model behind a small `UI` interface, so the tray library
 (`fyne.io/systray` v1.12.2) can be swapped later, for example for the tray of Wails v3.

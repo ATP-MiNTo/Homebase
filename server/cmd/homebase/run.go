@@ -19,6 +19,7 @@ import (
 	webui "github.com/ATP-MiNTo/HomeBase/server"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/auth"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/autostart"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/github"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/gitops"
@@ -54,7 +55,7 @@ func launchURL(token string) string {
 	return api.HomeOrigin + "/auth/launch#t=" + token
 }
 
-func run(ctx context.Context, o options, e env) error {
+func run(ctx context.Context, o options, e env) (runErr error) {
 	ctx, quit := context.WithCancel(ctx)
 	defer quit()
 
@@ -79,7 +80,23 @@ func run(ctx context.Context, o options, e env) error {
 		return err
 	}
 
-	log := slog.New(logging.NewRedactingHandler(slog.NewJSONHandler(e.stdout, nil)))
+	// A start at sign-in has no terminal, so the log goes to a file as well. The file is opened
+	// under the lock, so a second instance never rotates the running one's log.
+	out := e.stdout
+	logFile, logErr := logging.OpenFile(filepath.Join(dir, "logs", logging.FileName), logging.MaxFileSize)
+	if logErr == nil {
+		defer func() { _ = logFile.Close() }()
+		out = logging.Tee(e.stdout, logFile)
+	}
+	log := slog.New(logging.NewRedactingHandler(slog.NewJSONHandler(out, nil)))
+	if logErr != nil {
+		log.Warn("log file unavailable: logging to the console only", "err", logErr)
+	}
+	defer func() {
+		if runErr != nil {
+			log.Error("exit", "err", runErr)
+		}
+	}()
 	guard := netguard.New()
 	fk, err := startFakes(o, guard)
 	if err != nil {
@@ -129,6 +146,16 @@ func run(ctx context.Context, o options, e env) error {
 		return fmt.Errorf("launch token: %w", err)
 	}
 	defer func() { _ = launcher.Close() }()
+
+	// Start at login manages a real login item, which the e2e fakes must never touch.
+	var login api.LoginItemService
+	if fk == nil {
+		if item, err := loginItem(o, os.Executable, os.Getenv("PATH")); err != nil {
+			log.Warn("start at login unavailable", "err", err)
+		} else {
+			login = autostart.New(item)
+		}
+	}
 
 	hub := events.NewHub(events.Options{Replay: []string{events.Apps}})
 	conf, err := settings.Load(ctx, db, o.appsDir)
@@ -208,6 +235,7 @@ func run(ctx context.Context, o options, e env) error {
 		Store:         db,
 		Apps:          apps,
 		Settings:      conf,
+		LoginItem:     login,
 		GitHub:        gitHubService{signIn, addRepos},
 		Open:          openService{apps, notifier},
 		Notifications: db,

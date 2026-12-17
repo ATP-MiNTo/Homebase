@@ -6,6 +6,7 @@ export type { Tone } from './StatusPill';
 export { Dialog } from './Dialog';
 export { Drawer } from './Drawer';
 export { LogView } from './LogView';
+export { Checkbox } from './Checkbox';
 export { TextField } from './TextField';
 export { Section, Notice } from './Section';
 export { Page, Toolbar, Stack, Row, Meta, Code, List, ListItem } from './Layout';

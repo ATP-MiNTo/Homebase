@@ -13,17 +13,21 @@ browser in with a one-time launch token. The page is a Vite + React build embedd
   60 s and after use.
 - `sessions` table: SHA-256 of each session id, created, last issued and expiry times.
 - Vault item `session.key`: the cookie signing key.
+- `logs/homebase.log` in the data dir (0600): the JSON log, also written to stdout; at 5 MB it
+  moves to `homebase.log.1` (see [start-at-login.md](start-at-login.md)).
 - API: `POST /api/session {launchToken}` sets `hb_session`; `GET /api/session` returns
   `{csrf, version}`.
 
 ## Code map
 
 - [scripts/start.mjs](../../scripts/start.mjs) - checks Go and Node, rebuilds when the source hash
-  changed, runs `bin/homebase`. `start.sh`, `start.command` and `start.cmd` call it.
+  changed, runs `bin/homebase`. `start.sh`, `start.command` and `start.cmd` call it. The binary
+  is a console program on every system, so Ctrl+C in the terminal reaches it; a `-H windowsgui`
+  build was weighed and not shipped (see [start-at-login.md](start-at-login.md)).
 - [server/cmd/homebase/main.go](../../server/cmd/homebase/main.go) - flags (including
   `--no-tray`, see [tray.md](tray.md)) and the `git-askpass` subcommand.
 - [server/cmd/homebase/run.go](../../server/cmd/homebase/run.go) - start order, single instance,
-  shutdown.
+  shutdown, the log file next to stdout.
 - [server/internal/auth/launch.go](../../server/internal/auth/launch.go) and
   [session.go](../../server/internal/auth/session.go) - launch tokens and signed sessions.
 - [server/web.go](../../server/web.go) and
@@ -36,7 +40,7 @@ browser in with a one-time launch token. The page is a Vite + React build embedd
 ## Key flows
 
 1. `scripts/start.*` runs `start.mjs`, which builds when needed and runs `bin/homebase`.
-2. `run` prepares the data dir, takes `homebase.lock`, opens secrets and SQLite, binds
+2. `run` prepares the data dir, takes `homebase.lock`, opens `logs/homebase.log`, opens secrets and SQLite, binds
    `127.0.0.1:4300`, writes `launch.token` and opens
    `http://homebase.localhost:4300/auth/launch#t=<token>`.
 3. The page reads the fragment, posts it to `POST /api/session`, removes it from the address bar,
