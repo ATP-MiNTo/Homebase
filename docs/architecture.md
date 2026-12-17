@@ -90,6 +90,6 @@ flowchart LR
 | Settings | [features/settings.md](features/settings.md) | Built |
 | Notifications between apps | [features/notifications.md](features/notifications.md) | Built |
 | Open apps with their own sign-in | [features/open-sign-in.md](features/open-sign-in.md) | Built |
-| Desktop apps (installed builds) | [features/desktop-apps.md](features/desktop-apps.md) | Built |
+| Desktop mode (installed desktop builds) | [features/desktop-apps.md](features/desktop-apps.md) | Built |
 | Tray icon | [features/tray.md](features/tray.md) | Built |
 | Start at login | [features/start-at-login.md](features/start-at-login.md) | Built |

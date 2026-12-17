@@ -238,14 +238,22 @@ func withDesktop(desktop string) []byte {
 }
 
 func TestParseDesktop(t *testing.T) {
-	good := []struct{ in, win, mac string }{
-		{`{"windows":"%LOCALAPPDATA%\\Programs\\Illusion\\illusion.exe"}`, `%LOCALAPPDATA%\Programs\Illusion\illusion.exe`, ""},
-		{`{"windows":"%localappdata%\\programs\\Illusion\\Illusion.EXE"}`, `%localappdata%\programs\Illusion\Illusion.EXE`, ""},
-		{`{"windows":"%ProgramFiles%\\Illusion\\illusion.exe"}`, `%ProgramFiles%\Illusion\illusion.exe`, ""},
-		{`{"windows":"%PROGRAMFILES%\\illusion.exe"}`, `%PROGRAMFILES%\illusion.exe`, ""},
-		{`{"macos":"/Applications/Project Illusion.app/Contents/MacOS/illusion"}`, "", "/Applications/Project Illusion.app/Contents/MacOS/illusion"},
-		{`{"macos":"~/Applications/Illusion.app/Contents/MacOS/illusion"}`, "", "~/Applications/Illusion.app/Contents/MacOS/illusion"},
-		{`{"windows":"%ProgramFiles%\\a.exe","macos":"/Applications/A.app/Contents/MacOS/a"}`, `%ProgramFiles%\a.exe`, "/Applications/A.app/Contents/MacOS/a"},
+	good := []struct{ in, win, mac, linux string }{
+		{`{"windows":"%LOCALAPPDATA%\\Programs\\Illusion\\illusion.exe"}`, `%LOCALAPPDATA%\Programs\Illusion\illusion.exe`, "", ""},
+		{`{"windows":"%localappdata%\\programs\\Illusion\\Illusion.EXE"}`, `%localappdata%\programs\Illusion\Illusion.EXE`, "", ""},
+		{`{"windows":"%ProgramFiles%\\Illusion\\illusion.exe"}`, `%ProgramFiles%\Illusion\illusion.exe`, "", ""},
+		{`{"windows":"%PROGRAMFILES%\\illusion.exe"}`, `%PROGRAMFILES%\illusion.exe`, "", ""},
+		{`{"macos":"/Applications/Project Illusion.app/Contents/MacOS/illusion"}`, "", "/Applications/Project Illusion.app/Contents/MacOS/illusion", ""},
+		{`{"macos":"~/Applications/Illusion.app/Contents/MacOS/illusion"}`, "", "~/Applications/Illusion.app/Contents/MacOS/illusion", ""},
+		{`{"windows":"%ProgramFiles%\\a.exe","macos":"/Applications/A.app/Contents/MacOS/a"}`, `%ProgramFiles%\a.exe`, "/Applications/A.app/Contents/MacOS/a", ""},
+
+		{`{"windows":"%LOCALAPPDATA%\\Illusion\\Illusion.exe"}`, `%LOCALAPPDATA%\Illusion\Illusion.exe`, "", ""},
+		{`{"linux":"/usr/bin/illusion"}`, "", "", "/usr/bin/illusion"},
+		{`{"linux":"/opt/Illusion/illusion"}`, "", "", "/opt/Illusion/illusion"},
+		{`{"linux":"/opt/Illusion/bin/illusion"}`, "", "", "/opt/Illusion/bin/illusion"},
+		{`{"linux":"~/.local/bin/Illusion"}`, "", "", "~/.local/bin/Illusion"},
+		{`{"linux":"~/Applications/Illusion.AppImage"}`, "", "", "~/Applications/Illusion.AppImage"},
+		{`{"windows":"%ProgramFiles%\\a.exe","macos":"/Applications/A.app/Contents/MacOS/a","linux":"/usr/bin/a"}`, `%ProgramFiles%\a.exe`, "/Applications/A.app/Contents/MacOS/a", "/usr/bin/a"},
 	}
 	for _, c := range good {
 		m, err := Parse(withDesktop(c.in))
@@ -253,7 +261,7 @@ func TestParseDesktop(t *testing.T) {
 			t.Errorf("%s: %v", c.in, err)
 			continue
 		}
-		if m.Desktop.Windows != c.win || m.Desktop.MacOS != c.mac {
+		if m.Desktop.Windows != c.win || m.Desktop.MacOS != c.mac || m.Desktop.Linux != c.linux {
 			t.Errorf("%s: %+v", c.in, m.Desktop)
 		}
 	}
@@ -261,8 +269,12 @@ func TestParseDesktop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Desktop.For("windows") != `%ProgramFiles%\a.exe` || m.Desktop.For("darwin") != "/Applications/A.app/Contents/MacOS/a" || m.Desktop.For("linux") != "" {
+	if m.Desktop.For("windows") != `%ProgramFiles%\a.exe` || m.Desktop.For("darwin") != "/Applications/A.app/Contents/MacOS/a" || m.Desktop.For("linux") != "" || m.Desktop.For("plan9") != "" {
 		t.Fatalf("For: %+v", m.Desktop)
+	}
+	lin, err := Parse(withDesktop(`{"linux":"/usr/bin/a"}`))
+	if err != nil || lin.Desktop.For("linux") != "/usr/bin/a" || lin.Desktop.For("darwin") != "" {
+		t.Fatalf("linux only: %+v %v", lin.Desktop, err)
 	}
 	none, err := Parse([]byte(`{"protocol":1,"id":"a","name":"A","branch":"main","start":{"unix":["x"],"windows":["x"]}}`))
 	if err != nil || none.Desktop != (Desktop{}) || none.Desktop.For("windows") != "" {
@@ -274,13 +286,12 @@ func TestParseDesktopErrors(t *testing.T) {
 	long := strings.Repeat("a", 250)
 	cases := []struct{ name, in, field, code string }{
 		{"empty object", `{}`, "desktop", CodeDesktop},
-		{"unknown key", `{"linux":"/usr/bin/a"}`, "linux", CodeUnknownField},
+		{"unknown key", `{"freebsd":"/usr/bin/a"}`, "freebsd", CodeUnknownField},
 		{"not an object", `"x"`, "desktop", CodeType},
 		{"windows type", `{"windows":3}`, "desktop.windows", CodeType},
 		{"win no prefix", `{"windows":"C:\\Program Files\\a.exe"}`, "desktop.windows", CodeDesktop},
 		{"win other var", `{"windows":"%APPDATA%\\Programs\\a.exe"}`, "desktop.windows", CodeDesktop},
-		{"win localappdata not programs", `{"windows":"%LOCALAPPDATA%\\Temp\\a.exe"}`, "desktop.windows", CodeDesktop},
-		{"win localappdata root", `{"windows":"%LOCALAPPDATA%\\a.exe"}`, "desktop.windows", CodeDesktop},
+		{"win localappdata other var", `{"windows":"%LOCALAPPDATA%\\%TEMP%\\a.exe"}`, "desktop.windows", CodeDesktop},
 		{"win not exe", `{"windows":"%ProgramFiles%\\a.bat"}`, "desktop.windows", CodeDesktop},
 		{"win only .exe", `{"windows":"%ProgramFiles%\\.exe"}`, "desktop.windows", CodeDesktop},
 		{"win dotdot", `{"windows":"%ProgramFiles%\\..\\a.exe"}`, "desktop.windows", CodeDesktop},
@@ -305,6 +316,30 @@ func TestParseDesktopErrors(t *testing.T) {
 		{"mac double slash", `{"macos":"/Applications//A.app/Contents/MacOS/a"}`, "desktop.macos", CodeDesktop},
 		{"mac control", `{"macos":"/Applications/A.app/Contents/MacOS/a\nb"}`, "desktop.macos", CodeDesktop},
 		{"mac too long", `{"macos":"/Applications/A.app/Contents/MacOS/` + strings.Repeat("a", 520) + `"}`, "desktop.macos", CodeDesktop},
+		{"linux type", `{"linux":3}`, "desktop.linux", CodeType},
+		{"linux empty", `{"linux":""}`, "desktop.linux", CodeDesktop},
+		{"linux relative", `{"linux":"usr/bin/a"}`, "desktop.linux", CodeDesktop},
+		{"linux other root", `{"linux":"/usr/local/bin/a"}`, "desktop.linux", CodeDesktop},
+		{"linux prefix case", `{"linux":"/Usr/bin/a"}`, "desktop.linux", CodeDesktop},
+		{"linux usr/bin bare", `{"linux":"/usr/bin/"}`, "desktop.linux", CodeDesktop},
+		{"linux usr/bin deeper", `{"linux":"/usr/bin/x/a"}`, "desktop.linux", CodeDesktop},
+		{"linux opt one segment", `{"linux":"/opt/a"}`, "desktop.linux", CodeDesktop},
+		{"linux opt bare", `{"linux":"/opt/"}`, "desktop.linux", CodeDesktop},
+		{"linux opt empty segment", `{"linux":"/opt/a//b"}`, "desktop.linux", CodeDesktop},
+		{"linux opt trailing slash", `{"linux":"/opt/a/"}`, "desktop.linux", CodeDesktop},
+		{"linux dotdot", `{"linux":"/opt/a/../b"}`, "desktop.linux", CodeDesktop},
+		{"linux dot", `{"linux":"/opt/a/./b"}`, "desktop.linux", CodeDesktop},
+		{"linux dotdot file", `{"linux":"/usr/bin/.."}`, "desktop.linux", CodeDesktop},
+		{"linux local bin deeper", `{"linux":"~/.local/bin/x/a"}`, "desktop.linux", CodeDesktop},
+		{"linux applications deeper", `{"linux":"~/Applications/x/a"}`, "desktop.linux", CodeDesktop},
+		{"linux local bin dotdot", `{"linux":"~/.local/bin/.."}`, "desktop.linux", CodeDesktop},
+		{"linux tilde other user", `{"linux":"~bob/.local/bin/a"}`, "desktop.linux", CodeDesktop},
+		{"linux tilde bare", `{"linux":"~/a"}`, "desktop.linux", CodeDesktop},
+		{"linux backslash", `{"linux":"/opt/a\\b"}`, "desktop.linux", CodeDesktop},
+		{"linux percent", `{"linux":"/opt/%HOME%/a"}`, "desktop.linux", CodeDesktop},
+		{"linux too long", `{"linux":"/opt/a/` + strings.Repeat("a", 520) + `"}`, "desktop.linux", CodeDesktop},
+		{"linux control", `{"linux":"/usr/bin/a\nb"}`, "desktop.linux", CodeDesktop},
+		{"linux bidi", `{"linux":"/usr/bin/a\u202eb"}`, "desktop.linux", CodeDesktop},
 		{"mac tilde other user", `{"macos":"~root/Applications/A.app/Contents/MacOS/a"}`, "desktop.macos", CodeDesktop},
 	}
 	for _, c := range cases {

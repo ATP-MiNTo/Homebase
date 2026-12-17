@@ -1,14 +1,16 @@
-# Desktop apps
+# Desktop mode
 
 Status: Built. PRD: [5.6](../PRD.md#56-running). Spec: [8](../TECH_SPEC.md#8-running-apps). Related: [running.md](running.md), [updating.md](updating.md), [approval.md](approval.md), [discovery.md](discovery.md), [proxy.md](proxy.md), [../app-protocol.md](../app-protocol.md).
 
 ## Purpose
 
-An app can be built and installed as a desktop program (for example a Tauri build). HomeBase then
-starts that installed program instead of the app's start command. The clone in the apps folder
+An app can be built and installed as a desktop program (for example a Tauri or Electron build) on
+Windows, macOS or Linux. HomeBase then starts that installed program (the desktop build) instead of
+the app's start command. The clone in the apps folder
 stays the app's home: it is still discovered, approved, listed and given its id, origin and hub
 token from there. A new optional `desktop` block in `homebase.json` names the installed program per
-OS. When the block names a program for this OS and that file exists, Start makes a desktop run.
+OS. When the block names a program for this OS and that file is installed and usable, Start makes a
+desktop run.
 Otherwise it makes a source run, exactly as before.
 
 Not in the PRD or spec. A desktop run does not update the clone and does not open a browser tab: the
@@ -16,9 +18,9 @@ program has its own window and updates itself. HomeBase does not install the pro
 
 ## Data model
 
-- `homebase.json` `desktop`: an object with `windows` and `macos`, each optional, at least one.
-  Parsed into `manifest.Desktop`; `Desktop.For(goos)` gives the path for "windows" or "darwin" and
-  "" for any other OS ([app-protocol.md](../app-protocol.md#6-desktop-builds)).
+- `homebase.json` `desktop`: an object with `windows`, `macos` and `linux`, each optional, at least
+  one. Parsed into `manifest.Desktop`; `Desktop.For(goos)` gives the path for "windows", "darwin" or
+  "linux" and "" for any other OS ([app-protocol.md](../app-protocol.md#6-desktop-mode)).
 - `approval.Input.Desktop`: the unexpanded path for this OS, `omitempty`, placed before
   `notifications`, so an app without a desktop path keeps the fingerprint it had before
   ([approval.md](approval.md)).
@@ -35,13 +37,14 @@ program has its own window and updates itself. HomeBase does not install the pro
 ## Code map
 
 - [server/internal/manifest/manifest.go](../../server/internal/manifest/manifest.go) - `Desktop`,
-  `Desktop.For`, `checkDesktop`, `validWindowsDesktop`, `validMacDesktop`, code
+  `Desktop.For`, `checkDesktop`, `validWindowsDesktop`, `validMacDesktop`, `validLinuxDesktop`, code
   `manifest_bad_desktop`.
 - [server/internal/approval/approval.go](../../server/internal/approval/approval.go) -
   `Input.Desktop`.
 - [server/internal/supervisor/desktop.go](../../server/internal/supervisor/desktop.go) -
-  `chooseMode` (pure), `DesktopEnv`, `resolveDesktop` (expands, stats, resolves links, checks the
-  root), `Manager.probeDesktop`.
+  `chooseMode` (pure), `DesktopEnv` (environment, home, and the folders `/Applications`, `/usr/bin` and `/opt`
+  stand for, so tests can move them), `resolveDesktop` (expands, stats, checks the execute bit on
+  Linux, resolves links, checks the root), `Manager.probeDesktop`.
 - [server/internal/supervisor/lifecycle.go](../../server/internal/supervisor/lifecycle.go) -
   `launch` picks the mode, `launchDesktop`, `markSource`, `spawn` (arguments by mode).
 - [server/internal/supervisor/manager.go](../../server/internal/supervisor/manager.go) -
@@ -59,19 +62,27 @@ program has its own window and updates itself. HomeBase does not install the pro
 2. Start: `begin` sets `building` instead of `updating` when `chooseMode(declared, desktopOK,
    lastGood)` says desktop. `launch` then runs `resolveDesktop` once more (the one stat of the
    click), stores the result in `desktopOK` (publishing `app-status` when it changed) and calls
-   `chooseMode` again. "Run last working version" is always a source run.
+   `chooseMode` again. A path that cannot be used is logged as "desktop build not used" and the start
+   is a source run. "Run last working version" is always a source run.
 3. Desktop run (`launchDesktop`): no `prepare` (no fetch, no rollback, no `Reload`), no `Tools.Check`,
    no `Git.Head`. It checks the approval and the id again, sets the update outcome `desktop_app`,
    and `spawn` starts the resolved absolute path with exactly `--port N`, in the app folder, with
    the same environment as a source run (`HOMEBASE`, `HOMEBASE_URL`, the run's hub token).
-   Health, ready and exit handling are the same as for a source run. `spawn` sets `proc.Spec.GUI`.
-   Stop on Windows posts WM_CLOSE to the program's top-level windows (`EnumWindows`, `PostMessageW`),
-   waits up to the grace period, then kills the job as before. A program with no window gets the
-   CTRL_BREAK path. Unix still sends SIGTERM.
+   Health, ready and exit handling are the same as for a source run: `GET http://127.0.0.1:N<health>`
+   at once and every second (2 s timeout, no redirects), a status below 500 is ready, and a program
+   not ready after 10 minutes is stopped and fails. Its stdout and stderr go to the app's log. `spawn`
+   sets `proc.Spec.GUI`. Stop on Windows posts WM_CLOSE to the program's top-level windows
+   (`EnumWindows`, `PostMessageW`), waits up to the grace period (10 s), then kills the job. A program
+   with no top-level window is not given the grace period: CTRL_BREAK is tried and, when that call
+   fails (usual for a GUI program), the job is killed at once. On macOS and Linux Stop sends SIGTERM
+   to the process group and SIGKILL after the grace period.
+   One-time port retry: as for a source run, when another program takes the port before the app is
+   ready and the manifest has no fixed `port`, the program is started once more on a new port.
    A desktop run that ends before its first health answer with code 75 or 0 is the handoff to an
    already open copy: state `failed`, message "<name> is already open without HomeBase. Close it,
-   then start it here so it gets notifications.", no port retry. Exit 0 after ready, or after a stop,
-   is a normal stop.
+   then start it here so it gets notifications.". The handoff itself is not retried on a new port.
+   Another code before ready is the normal failure. Exit 0 after ready, or after a stop, is a normal
+   stop.
 4. Source run: `markSource` records the mode and, when the scan had promised a desktop build that
    is gone, puts the card back to `updating`; then `prepare`, tools and spawn as in
    [running.md](running.md).
@@ -85,15 +96,19 @@ None. A desktop run makes no `git fetch`.
 
 ## Rules and invariants
 
-- A desktop path is one of: `%LOCALAPPDATA%\Programs\...\<name>.exe` or `%ProgramFiles%\...\<name>.exe`
-  (Windows), `/Applications/<name>.app/Contents/MacOS/<file>` or the same under `~/Applications`
-  (macOS). The manifest parser checks the shape (length, no control or invisible characters, no
-  `..`, no other `%`, `.exe`); `resolveDesktop` checks it again.
+- A desktop path is one of: `%LOCALAPPDATA%\...\<name>.exe` (which includes `%LOCALAPPDATA%\Programs\`
+  and Tauri's per-user `%LOCALAPPDATA%\<Product>\<Product>.exe`) or `%ProgramFiles%\...\<name>.exe`
+  (Windows); `/Applications/<name>.app/Contents/MacOS/<file>` or the same under `~/Applications`
+  (macOS); `/usr/bin/<file>`, `/opt/<dir>/.../<file>` (two segments or more), `~/.local/bin/<file>`
+  or `~/Applications/<file>` (Linux). The manifest parser checks the shape (length, no control or
+  invisible characters, no `..`, no other `%`, `.exe` on Windows, no backslash on Linux); `resolveDesktop`
+  checks it again. There is no general variable or `~` expansion, and `~user/` is refused.
 - Only `supervisor` touches the file system and the environment for this: `LOCALAPPDATA` and
-  `ProgramFiles` must be set and absolute; `~` is the user's home folder. The program must be a
-  regular file, and after `EvalSymlinks` it must still be under the resolved install folder
-  (`%LOCALAPPDATA%\Programs`, `%ProgramFiles%`, `/Applications`, `~/Applications`). A link leading
-  out is refused and the start falls back to a source run.
+  `ProgramFiles` must be set and absolute; `~` is the user's home folder. The program must be a regular file, on Linux
+  with at least one execute bit (else `errDesktopNotExec`), and after `EvalSymlinks` it must still be
+  under the resolved install folder (`%LOCALAPPDATA%`, `%ProgramFiles%`, `/Applications`,
+  `~/Applications`, `/usr/bin`, `/opt`, `~/.local/bin`). A link leading out is refused and the start
+  falls back to a source run.
 - The path is part of the approval, so a pull cannot point Start at another program without the owner
   seeing it. `launchDesktop` also refuses a run whose current manifest names another path than the
   one that was resolved.
@@ -106,17 +121,25 @@ None. A desktop run makes no `git fetch`.
 - No update outcome other than `desktop_app`, and no "Run last working version" offer, for a desktop
   run; the stored last working commit is left as it was.
 - A GUI program has no console, so CTRL_BREAK cannot reach it; WM_CLOSE is the way a window is asked
-  to end. A window that ignores it is killed with the job after the grace period.
+  to end. A window that ignores it is killed with the job after the grace period. With no top-level
+  window the job is killed at once.
+- Leftover desktop runs are ended by pid: SIGTERM then SIGKILL on Unix, `taskkill /T /F` on Windows,
+  with no WM_CLOSE. Quit uses the normal Stop path ([quit.md](quit.md)).
+- HomeBase never updates or installs the desktop build. An app that is run by HomeBase
+  (`HOMEBASE=1`) should not update or restart itself; this is guidance in the protocol, not enforced.
 - `registry`, `hub`, `proxy` and `gitops` are unchanged.
 
 ## Tests
 
 - [server/internal/manifest/manifest_test.go](../../server/internal/manifest/manifest_test.go) -
-  `TestParseDesktop`, `TestParseDesktopErrors`.
+  `TestParseDesktop`, `TestParseDesktopErrors` (every shape and refusal for all three OS keys,
+  `%LOCALAPPDATA%\<name>`, all three keys together, Linux only).
 - [server/internal/approval/approval_test.go](../../server/internal/approval/approval_test.go) -
-  pinned hashes without `desktop`, `TestFingerprintDesktop`.
+  pinned hashes without `desktop`, `TestFingerprintDesktop` (a path for each OS family changes it).
 - [server/internal/supervisor/desktop_test.go](../../server/internal/supervisor/desktop_test.go) -
-  `chooseMode`, `resolveDesktop` (both OS families on a temporary root, links out of the root), a
+  `chooseMode`, `resolveDesktop` (Windows and macOS on a temporary root, links out of the root),
+  `TestResolveDesktopLinux` (each root, not found, not executable) and
+  `TestResolveDesktopLinuxRefusesLinkOutOfRoot` (Unix hosts only), a
   desktop run with the test app (arguments, no git, no tool check), fallback to a source run,
   availability checked at Start, the approval of the path, no last working version, the
   already-open handoff (exit 75 and 0, not for exit 3, not for a source run that exits 0), the run

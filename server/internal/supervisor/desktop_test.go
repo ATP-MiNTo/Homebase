@@ -57,6 +57,8 @@ func TestResolveDesktop(t *testing.T) {
 		SystemApplications: sys,
 	}
 	writeFile(t, filepath.Join(local, "Programs", "Illusion", "illusion.exe"))
+	writeFile(t, filepath.Join(local, "Tauri", "Tauri.exe"))
+
 	writeFile(t, filepath.Join(files, "Illusion", "illusion.exe"))
 	writeFile(t, filepath.Join(home, "Applications", "Illusion.app", "Contents", "MacOS", "illusion"))
 	writeFile(t, filepath.Join(sys, "Illusion.app", "Contents", "MacOS", "illusion"))
@@ -72,8 +74,15 @@ func TestResolveDesktop(t *testing.T) {
 	}
 
 	ok := []struct{ goos, path, want string }{
-		{"windows", `%LOCALAPPDATA%\Programs\Illusion\illusion.exe`, filepath.Join(local, "Programs", "Illusion", "illusion.exe")},
-		{"windows", `%localappdata%\programs\Illusion\illusion.exe`, filepath.Join(local, "Programs", "Illusion", "illusion.exe")},
+		{
+			"windows", `%LOCALAPPDATA%\Programs\Illusion\illusion.exe`,
+			filepath.Join(local, "Programs", "Illusion", "illusion.exe"),
+		},
+		{
+			"windows", `%localappdata%\Programs\Illusion\illusion.exe`,
+			filepath.Join(local, "Programs", "Illusion", "illusion.exe"),
+		},
+		{"windows", `%LOCALAPPDATA%\Tauri\Tauri.exe`, filepath.Join(local, "Tauri", "Tauri.exe")},
 		{"windows", `%ProgramFiles%\Illusion\illusion.exe`, filepath.Join(files, "Illusion", "illusion.exe")},
 		{"darwin", "~/Applications/Illusion.app/Contents/MacOS/illusion", filepath.Join(home, "Applications", "Illusion.app", "Contents", "MacOS", "illusion")},
 		{"darwin", "/Applications/Illusion.app/Contents/MacOS/illusion", filepath.Join(sys, "Illusion.app", "Contents", "MacOS", "illusion")},
@@ -112,6 +121,87 @@ func TestResolveDesktop(t *testing.T) {
 	for _, c := range bad {
 		if got, err := resolveDesktop(c.env, c.goos, c.path); !errors.Is(err, c.want) || got != "" {
 			t.Errorf("%s: %q %v, want %v", c.name, got, err, c.want)
+		}
+	}
+}
+
+func TestResolveDesktopLinux(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("execute bits and symbolic links need a Unix file system")
+	}
+	home, bin, opt := t.TempDir(), t.TempDir(), t.TempDir()
+	homeFn := func() (string, error) { return home, nil }
+	env := DesktopEnv{Home: homeFn, SystemBin: bin, SystemOpt: opt}
+	writeFile(t, filepath.Join(bin, "illusion"))
+	writeFile(t, filepath.Join(opt, "Illusion", "illusion"))
+	writeFile(t, filepath.Join(opt, "Illusion", "lib", "deep"))
+	writeFile(t, filepath.Join(home, ".local", "bin", "Illusion"))
+	writeFile(t, filepath.Join(home, "Applications", "Illusion.AppImage"))
+	if err := os.WriteFile(filepath.Join(bin, "plain"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	canon := func(p string) string {
+		r, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	ok := []struct{ path, want string }{
+		{"/usr/bin/illusion", filepath.Join(bin, "illusion")},
+		{"/opt/Illusion/illusion", filepath.Join(opt, "Illusion", "illusion")},
+		{"/opt/Illusion/lib/deep", filepath.Join(opt, "Illusion", "lib", "deep")},
+		{"~/.local/bin/Illusion", filepath.Join(home, ".local", "bin", "Illusion")},
+		{"~/Applications/Illusion.AppImage", filepath.Join(home, "Applications", "Illusion.AppImage")},
+	}
+	for _, c := range ok {
+		if got, err := resolveDesktop(env, "linux", c.path); err != nil || got != canon(c.want) {
+			t.Errorf("%s: %q %v", c.path, got, err)
+		}
+	}
+	noHome := DesktopEnv{Home: func() (string, error) { return "", errors.New("no home") }}
+	bad := []struct {
+		name, path string
+		env        DesktopEnv
+		want       error
+	}{
+		{"missing", "/usr/bin/nope", env, errDesktopNotFound},
+		{"not executable", "/usr/bin/plain", env, errDesktopNotExec},
+		{"directory", "/opt/Illusion/lib", env, errDesktopNotFile},
+		{"dotdot", "/usr/bin/../x", env, errDesktopPath},
+		{"percent", "/opt/%HOME%/x", env, errDesktopPath},
+		{"backslash", `/opt/a\b`, env, errDesktopPath},
+		{"other root", "/usr/local/bin/x", env, errDesktopPath},
+		{"mac path", "/Applications/A.app/Contents/MacOS/a", env, errDesktopPath},
+		{"no home", "~/.local/bin/Illusion", noHome, errDesktopRoot},
+	}
+	for _, c := range bad {
+		if got, err := resolveDesktop(c.env, "linux", c.path); !errors.Is(err, c.want) || got != "" {
+			t.Errorf("%s: %q %v, want %v", c.name, got, err, c.want)
+		}
+	}
+}
+
+func TestResolveDesktopLinuxRefusesLinkOutOfRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need privileges on Windows")
+	}
+	root, outside := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(outside, "evil"))
+	if err := os.MkdirAll(filepath.Join(root, "App"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "App", "app")
+	if err := os.Symlink(filepath.Join(outside, "evil"), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "evil"), filepath.Join(root, "evil")); err != nil {
+		t.Fatal(err)
+	}
+	env := DesktopEnv{SystemOpt: root, SystemBin: root}
+	for _, p := range []string{"/opt/App/app", "/usr/bin/evil"} {
+		if _, err := resolveDesktop(env, "linux", p); !errors.Is(err, errDesktopEscapes) {
+			t.Errorf("%s: %v", p, err)
 		}
 	}
 }

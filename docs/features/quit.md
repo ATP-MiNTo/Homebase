@@ -46,8 +46,8 @@ None.
 ## Rules and invariants
 
 - A pid is trusted only with its stored start time, so a reused pid is never stopped.
-- A leftover desktop app is ended like any other: its tree is killed by pid, with no WM_CLOSE (its
-  window cannot be asked once HomeBase has lost the run).
+- A leftover desktop app is ended like any other: SIGTERM then SIGKILL on Unix, `taskkill /T /F` on
+  Windows, with no WM_CLOSE (its window cannot be asked once HomeBase has lost the run).
 - On Windows the Job Object ends the whole tree when HomeBase dies, so leftovers are rare there.
 
 ## Tests

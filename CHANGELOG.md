@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.0] - 2026-12-17
+
+- Desktop mode now works on Linux. An app can name its installed desktop build in `desktop.linux`:
+  `/usr/bin/<file>` (a `.deb` or `.rpm`), `/opt/<folder>/<file>` (Electron-style installs),
+  `~/.local/bin/<file>` or `~/Applications/<file>` (an AppImage). The file must have an execute bit,
+  or Start runs the app from source as before.
+- The Windows `desktop` path may start with `%LOCALAPPDATA%\` and not only `%LOCALAPPDATA%\Programs\`, so
+  Tauri's per-user installer (`%LOCALAPPDATA%\<Product>\<Product>.exe`) is accepted. Existing paths and
+  approvals are unchanged.
+- `docs/app-protocol.md` section 6 is now the full desktop mode guide for app builders: the accepted
+  paths per OS, where common packagers install, launch, health, stop, the "already open" handoff,
+  updates and notifications.
+- A HomeBase older than 0.14.0 rejects an app whose `desktop` block has a `linux` key.
+
 ## [0.13.0] - 2026-12-17
 
 - The tray icon is a new "H tile" with four looks: grey outline when nothing runs, green when an

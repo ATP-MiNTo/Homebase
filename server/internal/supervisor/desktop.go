@@ -30,7 +30,7 @@ func chooseMode(declared, found, lastGood bool) runMode {
 }
 
 // DesktopEnv is what the resolver reads from the machine. The zero value reads the real
-// environment, the user's home folder and /Applications; tests set every field.
+// environment, the user's home folder, /Applications, /usr/bin and /opt; tests set every field.
 type DesktopEnv struct {
 	// Getenv reads an environment variable; os.Getenv when nil.
 	Getenv func(string) string
@@ -38,6 +38,10 @@ type DesktopEnv struct {
 	Home func() (string, error)
 	// SystemApplications is the folder /Applications stands for; "/Applications" when empty.
 	SystemApplications string
+	// SystemBin is the folder /usr/bin stands for; "/usr/bin" when empty.
+	SystemBin string
+	// SystemOpt is the folder /opt stands for; "/opt" when empty.
+	SystemOpt string
 }
 
 func (e DesktopEnv) getenv(k string) string {
@@ -61,6 +65,20 @@ func (e DesktopEnv) systemApplications() string {
 	return "/Applications"
 }
 
+func (e DesktopEnv) systemBin() string {
+	if e.SystemBin != "" {
+		return e.SystemBin
+	}
+	return "/usr/bin"
+}
+
+func (e DesktopEnv) systemOpt() string {
+	if e.SystemOpt != "" {
+		return e.SystemOpt
+	}
+	return "/opt"
+}
+
 // Errors of resolveDesktop. They only reach the log: a desktop build that cannot be used means a
 // source run.
 var (
@@ -69,13 +87,14 @@ var (
 	errDesktopNotFound = errors.New("the desktop build is not installed")
 	errDesktopNotFile  = errors.New("the desktop build is not a regular file")
 	errDesktopEscapes  = errors.New("the desktop build resolves outside its install folder")
+	errDesktopNotExec  = errors.New("the desktop build is not executable")
 )
 
-// resolveDesktop expands the manifest's desktop path for goos ("windows" or "darwin") and checks
-// the file: it exists and is a regular file, and after symbolic links it is still under the
-// install folder the path starts in. It returns the resolved absolute path to run. Read-only: one
-// stat and the link resolution of the file and its root, called on a scan or folder change and
-// once per Start, never per list request.
+// resolveDesktop expands the manifest's desktop path for goos ("windows", "darwin" or "linux")
+// and checks the file: it exists and is a regular file (with an execute bit on Linux), and after
+// symbolic links it is still under the install folder the path starts in. It returns the
+// resolved absolute path to run. Read-only: one stat and the link resolution of the file and its
+// root, called on a scan or folder change and once per Start, never per list request.
 func resolveDesktop(env DesktopEnv, goos, path string) (string, error) {
 	root, segs, err := desktopRoot(env, goos, path)
 	if err != nil {
@@ -100,6 +119,9 @@ func resolveDesktop(env DesktopEnv, goos, path string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", errDesktopNotFile
 	}
+	if goos == "linux" && info.Mode().Perm()&0o111 == 0 {
+		return "", errDesktopNotExec
+	}
 	resolved, err := filepath.EvalSymlinks(full)
 	if err != nil {
 		return "", err
@@ -120,7 +142,7 @@ func desktopRoot(env DesktopEnv, goos, path string) (string, []string, error) {
 	switch goos {
 	case "windows":
 		lower := strings.ToLower(path)
-		const local, programs = `%localappdata%\programs\`, `%programfiles%\`
+		const local, programs = `%localappdata%\`, `%programfiles%\`
 		var root, rest string
 		switch {
 		case strings.HasPrefix(lower, local):
@@ -128,7 +150,7 @@ func desktopRoot(env DesktopEnv, goos, path string) (string, []string, error) {
 			if base == "" || !filepath.IsAbs(base) {
 				return "", nil, errDesktopRoot
 			}
-			root, rest = filepath.Join(base, "Programs"), path[len(local):]
+			root, rest = base, path[len(local):]
 		case strings.HasPrefix(lower, programs):
 			root, rest = env.getenv("ProgramFiles"), path[len(programs):]
 		default:
@@ -150,6 +172,30 @@ func desktopRoot(env DesktopEnv, goos, path string) (string, []string, error) {
 			}
 			root, rest = filepath.Join(home, "Applications"), path[len("~/Applications/"):]
 		default:
+			return "", nil, errDesktopPath
+		}
+		return root, strings.Split(rest, "/"), nil
+	case "linux":
+		var root, rest string
+		switch {
+		case strings.HasPrefix(path, "/usr/bin/"):
+			root, rest = env.systemBin(), path[len("/usr/bin/"):]
+		case strings.HasPrefix(path, "/opt/"):
+			root, rest = env.systemOpt(), path[len("/opt/"):]
+		case strings.HasPrefix(path, "~/.local/bin/"), strings.HasPrefix(path, "~/Applications/"):
+			home, err := env.home()
+			if err != nil || home == "" {
+				return "", nil, fmt.Errorf("%w: %v", errDesktopRoot, err)
+			}
+			if strings.HasPrefix(path, "~/.local/bin/") {
+				root, rest = filepath.Join(home, ".local", "bin"), path[len("~/.local/bin/"):]
+			} else {
+				root, rest = filepath.Join(home, "Applications"), path[len("~/Applications/"):]
+			}
+		default:
+			return "", nil, errDesktopPath
+		}
+		if strings.Contains(rest, "%") || strings.Contains(rest, `\`) {
 			return "", nil, errDesktopPath
 		}
 		return root, strings.Split(rest, "/"), nil

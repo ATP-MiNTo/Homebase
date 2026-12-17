@@ -19,7 +19,7 @@ type Notifications struct {
 // origin, the start command for this OS, its direct port (0 when proxied) and, when it receives
 // messages from other apps, who may send them. A change to any of them needs a new approval, so a
 // different folder with the same id and command is not approved. Desktop is the unexpanded path
-// of the installed desktop build for this OS (for example %LOCALAPPDATA%\Programs\A\a.exe), so
+// of the installed desktop build for this OS (for example %LOCALAPPDATA%\A\a.exe or /opt/A/a), so
 // the program HomeBase would run is what the owner approved. Desktop and Notifications are last and
 // omitted when empty, so an app without them keeps the fingerprint it had before the fields existed.
 // The health and open paths are not part of it: they only choose a path on the app's own port.
