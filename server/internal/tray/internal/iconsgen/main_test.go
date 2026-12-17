@@ -14,7 +14,7 @@ func TestCommittedIconsAreCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, err := os.ReadDir(dir)
-	if err != nil || len(files) != 9 {
+	if err != nil || len(files) != 15 {
 		t.Fatalf("%d files, %v", len(files), err)
 	}
 	for _, f := range files {

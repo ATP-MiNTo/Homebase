@@ -44,6 +44,8 @@ type Config struct {
 	Open OpenService
 	// Notifications is the delivery log shown to the owner.
 	Notifications NotificationLog
+	// Notices tracks which notifications are new; nil in a build without it.
+	Notices NoticeService
 	// Hub serves /hub/v1/ on the loopback address, for the apps HomeBase started. It does its own
 	// authentication, which the page's session and CSRF checks do not cover.
 	Hub http.Handler

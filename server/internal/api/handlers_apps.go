@@ -8,6 +8,7 @@ import (
 
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/autostart"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/notices"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/settings"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/supervisor"
 )
@@ -109,7 +110,11 @@ func (h *handlers) GetSettings(ctx context.Context, _ gen.GetSettingsRequestObje
 	if err != nil {
 		return nil, err
 	}
-	return gen.GetSettings200JSONResponse{AppsDir: s.AppsDir, LoginItem: item}, nil
+	window := notices.DefaultWindow
+	if h.cfg.Notices != nil {
+		window = h.cfg.Notices.Window()
+	}
+	return gen.GetSettings200JSONResponse{AppsDir: s.AppsDir, LoginItem: item, NotifyWindowMinutes: window}, nil
 }
 
 func (h *handlers) PutSettings(ctx context.Context, req gen.PutSettingsRequestObject) (gen.PutSettingsResponseObject, error) {
@@ -160,4 +165,19 @@ func (h *handlers) PutStartAtLogin(ctx context.Context, req gen.PutStartAtLoginR
 	}
 	h.cfg.Log.ErrorContext(ctx, "start at login", "enabled", req.Body.Enabled, "err", err)
 	return nil, problem(http.StatusInternalServerError, codeLoginFailed, "The login item could not be changed.")
+}
+
+func (h *handlers) PutNotifyWindow(ctx context.Context, req gen.PutNotifyWindowRequestObject) (gen.PutNotifyWindowResponseObject, error) {
+	if h.cfg.Notices == nil {
+		return nil, notImplemented()
+	}
+	err := h.cfg.Notices.SetWindow(ctx, req.Body.Minutes)
+	var inv *settings.InvalidError
+	if errors.As(err, &inv) {
+		return nil, problemField(http.StatusBadRequest, codeInvalidSetting, inv.Reason, inv.Field)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return gen.PutNotifyWindow200JSONResponse{Minutes: req.Body.Minutes}, nil
 }

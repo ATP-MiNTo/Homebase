@@ -1,4 +1,5 @@
-import { useNotifications } from '../api/hooks';
+import { useEffect, useRef } from 'react';
+import { useMarkNotificationsSeen, useNotifications } from '../api/hooks';
 import type { Notification } from '../api/types';
 import { Drawer, List, ListItem, Notice, Stack, StatusPill } from '../ui';
 
@@ -27,6 +28,14 @@ function detail(n: Notification): string {
 /** The delivery log of the messages apps sent each other. Read only; titles only. */
 export function NotificationsDrawer({ onClose }: NotificationsDrawerProps) {
   const log = useNotifications();
+  const { mutate: markSeen } = useMarkNotificationsSeen();
+  // Opening the drawer clears the tray's dot. StrictMode runs effects twice in development only.
+  const marked = useRef(false);
+  useEffect(() => {
+    if (marked.current) return;
+    marked.current = true;
+    markSeen();
+  }, [markSeen]);
   return (
     <Drawer title="Notifications" onClose={onClose}>
       <Stack>

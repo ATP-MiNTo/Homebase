@@ -62,11 +62,20 @@ export function etagCache<T>(path: string): () => Promise<T> {
   };
 }
 
+let launchOpen: 'notifications' | null = null;
+
+/** What the launch link asked the page to open. Only `notifications` is honoured. */
+export function launchOpenTarget(): 'notifications' | null {
+  return launchOpen;
+}
+
 /** Exchanges the launch token from the URL fragment, or reads the existing session. */
 export async function openSession(): Promise<Session> {
   const fragment = new URLSearchParams(window.location.hash.slice(1));
   const token = fragment.get('t');
   if (window.location.pathname === '/auth/launch' && token) {
+    // Read before the fragment is cleared from the address bar.
+    launchOpen = fragment.get('open') === 'notifications' ? 'notifications' : null;
     history.replaceState(null, '', '/');
     await request<void>('POST', '/api/session', { launchToken: token });
   }

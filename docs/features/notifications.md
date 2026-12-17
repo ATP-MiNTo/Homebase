@@ -37,7 +37,15 @@ The PRD has no section for this; it is an addition to the app protocol (`notific
   `server/internal/hub/gen`. Browser API: `GET /api/notifications?limit=` in
   [api/openapi.yaml](../../api/openapi.yaml) (`Notification`: id, from, to, type, title, status,
   attempts, lastError, createdAt, deliveredAt) and `App.notifications` for the approval dialog.
-- SSE: `notification {count}` when messages are stored or change status.
+- SSE: `notification {count}` when messages are stored or change status. `news {count}` carries the
+  number of new notifications (below) whenever it may have changed.
+- New notifications: a notification is new while its `created_at` is after the later of now minus
+  the window (10 to 120 minutes, default 30) and the time the owner last opened Notifications.
+  Package `notices` keeps the newest 1000 times of the last 2 hours in memory, loaded once at start with one
+  bounded query (`NotificationTimesSince`). `notices` stores `notify_window_minutes` and
+  `notifications_seen_at` in the `settings` table. The tray shows the count
+  ([tray.md](tray.md)); the window is set in [settings.md](settings.md).
+- `POST /api/notifications/seen` (no body, 204) marks everything seen as of the server's now.
 - Problem codes of the hub: `hub_invalid_message` (422), `hub_same_app` (422),
   `hub_unknown_receiver` (404), `hub_type_not_accepted` (422), `hub_sender_not_allowed` (403),
   `hub_no_receivers` (422), `hub_inbox_full` (429), plus the codes of
@@ -63,9 +71,12 @@ The PRD has no section for this; it is an addition to the app protocol (`notific
 - [server/internal/supervisor](../../server/internal/supervisor) - `TokenIssuer` and `Observer` in
   `Config`, `appEnv`, `Receivers`, `Receiver`.
 - [server/internal/store/notifications.go](../../server/internal/store/notifications.go) -
-  `InsertNotifications`, `QueuedFor`, `MarkDelivered`, `RecordAttempt`, `ListNotifications`.
+  `InsertNotifications`, `QueuedFor`, `MarkDelivered`, `RecordAttempt`, `ListNotifications`,
+  `NotificationTimesSince`.
+- [server/internal/notices/notices.go](../../server/internal/notices/notices.go) - `Tracker`:
+  `Load`, `Added`, `MarkSeen`, `SetWindow`, `State`.
 - [server/internal/api](../../server/internal/api) - mount of the hub on the loopback host,
-  `handlers_notifications.go`.
+  `handlers_notifications.go` (`ListNotifications`, `MarkNotificationsSeen`).
 - [server/internal/testutil/testapp](../../server/internal/testutil/testapp) - `--hub-record FILE`
   and `--hub-webhook PATH`: a receiver that verifies the signature and records bodies.
 - Web: [NotificationsDrawer.tsx](../../web/src/screens/NotificationsDrawer.tsx) (toolbar button
@@ -88,7 +99,8 @@ The PRD has no section for this; it is an addition to the app protocol (`notific
    `Manager.Receivers()` (memory), makes one envelope per receiver, and inserts all rows in one
    transaction (`InsertNotifications`, which counts every receiver's queue in one query). Rows go
    to the workers of running receivers; the answer is 202 with one delivery per receiver:
-   `delivering`, `queued` or `inbox_full`.
+   `delivering`, `queued` or `inbox_full`. Right after the insert the service calls
+   `notices.Added(now, stored)` in process, which publishes `news`.
 4. Delivery: the worker takes up to 32 messages, posts each to
    `http://127.0.0.1:<port><webhook>` (the port from the running app, the path from its approved
    manifest) with `X-HomeBase-Message-Id`, `X-HomeBase-Timestamp` and `X-HomeBase-Signature`
@@ -102,7 +114,9 @@ The PRD has no section for this; it is an addition to the app protocol (`notific
 6. Stop: `finish` revokes the token and calls `Observer.AppStopped(id)`; the worker stops and its
    unsent messages stay queued.
 7. The page: the toolbar opens `NotificationsDrawer`, which reads `GET /api/notifications`; a
-   `notification` event invalidates the query, and only a mounted drawer refetches.
+   `notification` event invalidates the query, and only a mounted drawer refetches. When it opens
+   it calls `POST /api/notifications/seen` once, which clears the tray's dot. A launch link with
+   `open=notifications` in its fragment opens the drawer on arrival ([tray.md](tray.md)).
 
 ## Outside calls
 
@@ -135,6 +149,9 @@ client: `POST` to an app's `open` path when the owner opens it, with the same si
   strict: a receiver orders by `createdAt`. A receiver may see a message twice (a webhook that
   answered after the timeout, or a message read from the inbox while its push was retried) and
   dedupes by `id`.
+- `notices` is in memory and safe for concurrent use. Each change (`Added`, `MarkSeen`,
+  `SetWindow`) publishes one `news` event; nothing polls. `hub` calls it only through a small
+  interface and only after a successful insert.
 - Statuses are written in batches or single statements, never one query per message in a loop. The
   page never polls.
 
@@ -144,11 +161,15 @@ client: `POST` to an app's `open` path when the owner opens it, with the same si
 - [server/internal/manifest/manifest_test.go](../../server/internal/manifest/manifest_test.go)
 - [server/internal/approval/approval_test.go](../../server/internal/approval/approval_test.go)
 - [server/internal/store/notifications_test.go](../../server/internal/store/notifications_test.go)
-- [server/internal/hub/hub_test.go](../../server/internal/hub/hub_test.go) - tokens, guards, rate
+- [server/internal/notices/notices_test.go](../../server/internal/notices/notices_test.go) - count,
+  window change, seen, pruning, expiry, invalid window, defaults.
+- [server/internal/hub/hub_test.go](../../server/internal/hub/hub_test.go) - `notices.Added` after
+  the insert, tokens, guards, rate
   limit, receivers, delivery and signature, retries, inbox and ack, broadcast, allow-list, full
   inbox, flush on running, close.
 - [server/internal/supervisor/hub_test.go](../../server/internal/supervisor/hub_test.go) - token
   and observer around a real run, receivers, approval of a changed block, the test app.
 - [server/internal/api/notifications_test.go](../../server/internal/api/notifications_test.go)
 - [web/src/screens/NotificationsDrawer.test.tsx](../../web/src/screens/NotificationsDrawer.test.tsx)
-  and [Home.test.tsx](../../web/src/screens/Home.test.tsx)
+  (including the one seen call), [client.test.ts](../../web/src/api/client.test.ts) (the launch
+  link's `open`) and [Home.test.tsx](../../web/src/screens/Home.test.tsx)

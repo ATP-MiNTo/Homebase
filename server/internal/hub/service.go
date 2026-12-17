@@ -53,14 +53,21 @@ type Publisher interface {
 	Publish(event string, payload any) error
 }
 
+// Notices is told about each stored batch, in process (package notices); it may be nil.
+type Notices interface {
+	Added(at time.Time, n int)
+}
+
 // Config holds what the service needs.
 type Config struct {
 	Store     Store
 	Apps      Apps
 	Tokens    *Tokens
 	Publisher Publisher
-	Log       *slog.Logger
-	Clock     func() time.Time
+	// Notices counts the new notifications for the tray; nil when nothing counts them.
+	Notices Notices
+	Log     *slog.Logger
+	Clock   func() time.Time
 	// Rand makes message ids; crypto/rand when nil.
 	Rand io.Reader
 	// Sleep waits between the tries of a delivery and returns false when ctx ended first; nil waits
@@ -189,7 +196,11 @@ func (s *Service) Send(ctx context.Context, sender string, msg hubrules.Message)
 			out.ID = d.ID
 		}
 	}
-	s.changed(len(targets) - len(full))
+	stored := len(targets) - len(full)
+	if stored > 0 && s.cfg.Notices != nil {
+		s.cfg.Notices.Added(now, stored)
+	}
+	s.changed(stored)
 	return out, nil
 }
 

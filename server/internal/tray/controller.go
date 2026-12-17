@@ -30,11 +30,26 @@ type Subscriber interface {
 	Subscribe(topics ...string) *events.Subscription
 }
 
+// News is the tracker of new notifications (package notices).
+type News interface {
+	// State returns how many notifications are new at now and when the count next drops, the zero
+	// time when it is 0.
+	State(now time.Time) (count int, expires time.Time)
+}
+
+// NotificationsFragment is added to the launch URL's fragment to open the Notifications drawer.
+const NotificationsFragment = "&open=notifications"
+
 // Config wires a Controller. Apps, Events, HomeURL, Open and Quit are required.
 type Config struct {
 	Apps   Apps
 	Events Subscriber
-	// HomeURL returns the page's launch URL. It holds a token and is never logged.
+	// News counts the new notifications; nil counts none.
+	News News
+	// Now is the clock; time.Now when nil.
+	Now func() time.Time
+	// HomeURL returns the page's launch URL, which ends in a fragment with a token. It is never
+	// logged.
 	HomeURL func() string
 	Open    func(url string) error
 	// Quit ends HomeBase the way POST /api/quit does.
@@ -57,6 +72,8 @@ type Controller struct {
 	list     gen.AppList
 	last     View
 	rendered bool
+	// expiry fires when the count of new notifications next drops. One timer, re-armed by render.
+	expiry *time.Timer
 
 	quitting atomic.Bool
 	stopping atomic.Bool
@@ -77,7 +94,12 @@ func NewController(cfg Config, ui UI) *Controller {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Controller{cfg: cfg, ui: ui}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	expiry := time.NewTimer(time.Hour)
+	expiry.Stop()
+	return &Controller{cfg: cfg, ui: ui, expiry: expiry}
 }
 
 // Run renders the tray and follows the hub with one subscription until ctx ends. Frames that
@@ -86,6 +108,7 @@ func NewController(cfg Config, ui UI) *Controller {
 func (c *Controller) Run(ctx context.Context) {
 	c.ui.SetOnClick(c.click)
 	defer c.stops.Wait()
+	defer c.expiry.Stop()
 	for {
 		sub := c.cfg.Events.Subscribe()
 		c.render()
@@ -124,27 +147,46 @@ func (c *Controller) follow(ctx context.Context, sub *events.Subscription) bool 
 		case <-fire:
 			fire = nil
 			c.render()
+		case <-c.expiry.C:
+			c.render()
 		}
 	}
 }
 
-// changesList reports whether an SSE frame is one the menu depends on.
+// changesList reports whether an SSE frame is one the tray depends on: the app list, an app's
+// state or the count of new notifications. A notification frame is not: the delivery log changing
+// says nothing about what is new.
 func changesList(frame []byte) bool {
-	return bytes.HasPrefix(frame, []byte("event: "+events.Apps+"\n")) ||
-		bytes.HasPrefix(frame, []byte("event: "+events.AppStatus+"\n"))
+	for _, event := range []string{events.Apps, events.AppStatus, events.News} {
+		if bytes.HasPrefix(frame, []byte("event: "+event+"\n")) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Controller) render() {
 	list := c.cfg.Apps.List()
-	v := Build(list, c.quitting.Load())
+	now := c.cfg.Now()
+	var news int
+	var expires time.Time
+	if c.cfg.News != nil {
+		news, expires = c.cfg.News.State(now)
+	}
+	v := Build(list, news, c.quitting.Load())
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.list = list
+	// One timer, replaced on every render: the dot and the count drop when the window runs out.
+	c.expiry.Stop()
+	if !expires.IsZero() {
+		c.expiry.Reset(max(expires.Sub(now), 0))
+	}
 	if c.rendered && v.Equal(c.last) {
 		return
 	}
-	if !c.rendered || v.State != c.last.State {
-		c.ui.SetState(v.State)
+	if !c.rendered || v.State != c.last.State || v.Dot != c.last.Dot {
+		c.ui.SetIcon(v.State, v.Dot)
 	}
 	if !c.rendered || v.Tooltip != c.last.Tooltip {
 		c.ui.SetTooltip(v.Tooltip)
@@ -157,6 +199,8 @@ func (c *Controller) click(id string) {
 	switch id {
 	case IDOpenHome:
 		c.open(c.cfg.HomeURL())
+	case IDNotifications:
+		c.open(c.cfg.HomeURL() + NotificationsFragment)
 	case IDStopAll:
 		c.stopAll()
 	case IDQuit:

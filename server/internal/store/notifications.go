@@ -130,6 +130,25 @@ func (s *Store) ListNotifications(ctx context.Context, limit int) ([]Notificatio
 	return s.queryNotifications(ctx, false, `SELECT `+logColumns+` FROM notifications ORDER BY created_at DESC, rowid DESC LIMIT ?`, limit)
 }
 
+// NotificationTimesSince returns when each notification created at or after since was stored, in
+// one query, newest first, at most limit of them. Package notices counts the new ones from it.
+func (s *Store) NotificationTimesSince(ctx context.Context, since time.Time, limit int) ([]time.Time, error) {
+	rows, err := s.r.QueryContext(ctx, `SELECT created_at FROM notifications WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?`, unix(since), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []time.Time
+	for rows.Next() {
+		var sec int64
+		if err := rows.Scan(&sec); err != nil {
+			return nil, err
+		}
+		out = append(out, fromUnix(sec))
+	}
+	return out, rows.Err()
+}
+
 // MarkDelivered marks the queued messages in ids that are addressed to to as delivered, in one
 // statement, and returns the ids it changed. A push by the hub counts as an attempt; a read of
 // the inbox does not.

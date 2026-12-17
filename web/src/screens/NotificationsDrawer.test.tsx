@@ -61,6 +61,7 @@ const rows: Notification[] = [
 ];
 
 let urls: string[] = [];
+let posts: string[] = [];
 let body: Notification[] = rows;
 
 function Live({ children }: { children: React.ReactNode }) {
@@ -70,12 +71,17 @@ function Live({ children }: { children: React.ReactNode }) {
 
 beforeEach(() => {
   urls = [];
+  posts = [];
   body = rows;
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts.push(url);
+        return new Response(null, { status: 204 });
+      }
       urls.push(url);
       return new Response(JSON.stringify({ notifications: body }), { status: 200 });
     }),
@@ -110,6 +116,20 @@ describe('NotificationsDrawer', () => {
     expect(within(items[1]!).getByText('<b>Disk full</b>')).toBeInTheDocument();
     expect(within(items[2]!).getByText('Queued')).toBeInTheDocument();
     expect(urls).toEqual(['/api/notifications?limit=100']);
+  });
+
+  it('tells HomeBase once that the notifications were seen', async () => {
+    const view = renderDrawer();
+    await screen.findByRole('list', { name: 'Messages' });
+    expect(posts).toEqual(['/api/notifications/seen']);
+    view.rerender(
+      <QueryClientProvider client={makeQueryClient()}>
+        <Live>
+          <NotificationsDrawer onClose={() => {}} />
+        </Live>
+      </QueryClientProvider>,
+    );
+    expect(posts).toHaveLength(1);
   });
 
   it('says so when there are no messages', async () => {

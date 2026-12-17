@@ -281,6 +281,11 @@ type Notification struct {
 // NotificationStatus defines model for Notification.Status.
 type NotificationStatus string
 
+// NotifyWindow defines model for NotifyWindow.
+type NotifyWindow struct {
+	Minutes int `json:"minutes"`
+}
+
 // OAuthComplete defines model for OAuthComplete.
 type OAuthComplete struct {
 	Code  *string `json:"code,omitempty"`
@@ -359,8 +364,9 @@ type Settings struct {
 
 // SettingsState defines model for SettingsState.
 type SettingsState struct {
-	AppsDir   string    `json:"appsDir"`
-	LoginItem LoginItem `json:"loginItem"`
+	AppsDir             string    `json:"appsDir"`
+	LoginItem           LoginItem `json:"loginItem"`
+	NotifyWindowMinutes int       `json:"notifyWindowMinutes"`
 }
 
 // Setup defines model for Setup.
@@ -428,6 +434,9 @@ type CreateSessionJSONRequestBody = SessionCreate
 // PutSettingsJSONRequestBody defines body for PutSettings for application/json ContentType.
 type PutSettingsJSONRequestBody = Settings
 
+// PutNotifyWindowJSONRequestBody defines body for PutNotifyWindow for application/json ContentType.
+type PutNotifyWindowJSONRequestBody = NotifyWindow
+
 // PutStartAtLoginJSONRequestBody defines body for PutStartAtLogin for application/json ContentType.
 type PutStartAtLoginJSONRequestBody = StartAtLogin
 
@@ -488,6 +497,9 @@ type ServerInterface interface {
 	// (GET /api/notifications)
 	ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams)
 
+	// (POST /api/notifications/seen)
+	MarkNotificationsSeen(w http.ResponseWriter, r *http.Request)
+
 	// (POST /api/oauth/complete)
 	CompleteOAuth(w http.ResponseWriter, r *http.Request)
 
@@ -514,6 +526,9 @@ type ServerInterface interface {
 
 	// (PUT /api/settings)
 	PutSettings(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/settings/notify-window)
+	PutNotifyWindow(w http.ResponseWriter, r *http.Request)
 
 	// (PUT /api/settings/start-at-login)
 	PutStartAtLogin(w http.ResponseWriter, r *http.Request)
@@ -973,6 +988,20 @@ func (siw *ServerInterfaceWrapper) ListNotifications(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// MarkNotificationsSeen operation middleware
+func (siw *ServerInterfaceWrapper) MarkNotificationsSeen(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkNotificationsSeen(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CompleteOAuth operation middleware
 func (siw *ServerInterfaceWrapper) CompleteOAuth(w http.ResponseWriter, r *http.Request) {
 
@@ -1090,6 +1119,20 @@ func (siw *ServerInterfaceWrapper) PutSettings(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutNotifyWindow operation middleware
+func (siw *ServerInterfaceWrapper) PutNotifyWindow(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutNotifyWindow(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1295,6 +1338,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings", wrapper.PutSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/start-at-login", wrapper.PutStartAtLogin)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/notify-window", wrapper.PutNotifyWindow)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/setup", wrapper.GetSetup)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/setup/github", wrapper.PutSetupGitHub)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/oauth/complete", wrapper.CompleteOAuth)
@@ -1304,6 +1348,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github/repos", wrapper.ListRepos)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/clone", wrapper.CloneRepo)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/notifications", wrapper.ListNotifications)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/notifications/seen", wrapper.MarkNotificationsSeen)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/quit", wrapper.Quit)
 
 	return m
@@ -1935,6 +1980,38 @@ func (response ListNotificationsdefaultApplicationProblemPlusJSONResponse) Visit
 	return err
 }
 
+type MarkNotificationsSeenRequestObject struct {
+}
+
+type MarkNotificationsSeenResponseObject interface {
+	VisitMarkNotificationsSeenResponse(w http.ResponseWriter) error
+}
+
+type MarkNotificationsSeen204Response struct {
+}
+
+func (response MarkNotificationsSeen204Response) VisitMarkNotificationsSeenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkNotificationsSeendefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response MarkNotificationsSeendefaultApplicationProblemPlusJSONResponse) VisitMarkNotificationsSeenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CompleteOAuthRequestObject struct {
 	Body *CompleteOAuthJSONRequestBody
 }
@@ -2264,6 +2341,45 @@ func (response PutSettingsdefaultApplicationProblemPlusJSONResponse) VisitPutSet
 	return err
 }
 
+type PutNotifyWindowRequestObject struct {
+	Body *PutNotifyWindowJSONRequestBody
+}
+
+type PutNotifyWindowResponseObject interface {
+	VisitPutNotifyWindowResponse(w http.ResponseWriter) error
+}
+
+type PutNotifyWindow200JSONResponse NotifyWindow
+
+func (response PutNotifyWindow200JSONResponse) VisitPutNotifyWindowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutNotifyWindowdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PutNotifyWindowdefaultApplicationProblemPlusJSONResponse) VisitPutNotifyWindowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PutStartAtLoginRequestObject struct {
 	Body *PutStartAtLoginJSONRequestBody
 }
@@ -2468,6 +2584,9 @@ type StrictServerInterface interface {
 	// (GET /api/notifications)
 	ListNotifications(ctx context.Context, request ListNotificationsRequestObject) (ListNotificationsResponseObject, error)
 
+	// (POST /api/notifications/seen)
+	MarkNotificationsSeen(ctx context.Context, request MarkNotificationsSeenRequestObject) (MarkNotificationsSeenResponseObject, error)
+
 	// (POST /api/oauth/complete)
 	CompleteOAuth(ctx context.Context, request CompleteOAuthRequestObject) (CompleteOAuthResponseObject, error)
 
@@ -2494,6 +2613,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings)
 	PutSettings(ctx context.Context, request PutSettingsRequestObject) (PutSettingsResponseObject, error)
+
+	// (PUT /api/settings/notify-window)
+	PutNotifyWindow(ctx context.Context, request PutNotifyWindowRequestObject) (PutNotifyWindowResponseObject, error)
 
 	// (PUT /api/settings/start-at-login)
 	PutStartAtLogin(ctx context.Context, request PutStartAtLoginRequestObject) (PutStartAtLoginResponseObject, error)
@@ -3005,6 +3127,30 @@ func (sh *strictHandler) ListNotifications(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// MarkNotificationsSeen operation middleware
+func (sh *strictHandler) MarkNotificationsSeen(w http.ResponseWriter, r *http.Request) {
+	var request MarkNotificationsSeenRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MarkNotificationsSeen(ctx, request.(MarkNotificationsSeenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkNotificationsSeen")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkNotificationsSeenResponseObject); ok {
+		if err := validResponse.VisitMarkNotificationsSeenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CompleteOAuth operation middleware
 func (sh *strictHandler) CompleteOAuth(w http.ResponseWriter, r *http.Request) {
 	var request CompleteOAuthRequestObject
@@ -3242,6 +3388,37 @@ func (sh *strictHandler) PutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// PutNotifyWindow operation middleware
+func (sh *strictHandler) PutNotifyWindow(w http.ResponseWriter, r *http.Request) {
+	var request PutNotifyWindowRequestObject
+
+	var body PutNotifyWindowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutNotifyWindow(ctx, request.(PutNotifyWindowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutNotifyWindow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutNotifyWindowResponseObject); ok {
+		if err := validResponse.VisitPutNotifyWindowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PutStartAtLogin operation middleware
 func (sh *strictHandler) PutStartAtLogin(w http.ResponseWriter, r *http.Request) {
 	var request PutStartAtLoginRequestObject
@@ -3357,58 +3534,60 @@ func (sh *strictHandler) GetTools(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"yIN53E4aGiM9X25Xt6v/DgA=",
+	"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",
+	"1f8GAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

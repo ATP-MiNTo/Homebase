@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/auth"
@@ -35,6 +36,14 @@ type Apps interface {
 type SettingsService interface {
 	Get(ctx context.Context) (gen.Settings, error)
 	Put(ctx context.Context, in gen.Settings) (gen.Settings, error)
+}
+
+// NoticeService is the tracker of new notifications (package notices). Package api answers 400
+// invalid_setting for a settings.InvalidError from SetWindow.
+type NoticeService interface {
+	Window() int
+	SetWindow(ctx context.Context, minutes int) error
+	MarkSeen(ctx context.Context, at time.Time) error
 }
 
 // LoginItemService is the start-at-login item (package autostart). Enable and Disable return

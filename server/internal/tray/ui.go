@@ -3,8 +3,8 @@ package tray
 // UI is what the controller needs from a tray. The adapter for fyne.io/systray implements it; a
 // different tray library needs only another implementation.
 type UI interface {
-	// SetState shows the icon of a state.
-	SetState(State)
+	// SetIcon shows the icon of a state, with the notification dot when dot is true.
+	SetIcon(state State, dot bool)
 	SetTooltip(string)
 	// SetMenu replaces the whole menu.
 	SetMenu([]Item)

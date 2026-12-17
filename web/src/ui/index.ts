@@ -7,6 +7,8 @@ export { Dialog } from './Dialog';
 export { Drawer } from './Drawer';
 export { LogView } from './LogView';
 export { Checkbox } from './Checkbox';
+export { Slider } from './Slider';
+export type { SliderProps } from './Slider';
 export { TextField } from './TextField';
 export { Section, Notice } from './Section';
 export { Page, Toolbar, Stack, Row, Meta, Code, List, ListItem } from './Layout';

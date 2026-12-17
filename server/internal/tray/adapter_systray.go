@@ -57,8 +57,16 @@ func icon(name string) []byte {
 	return b
 }
 
-func (*systrayUI) SetState(s State) {
-	name := states[s]
+// iconName is the file stem of an icon. Failed has no dot variant: red hides the dot.
+func iconName(s State, dot bool) string {
+	if dot && s != Failed {
+		return states[s] + "_dot"
+	}
+	return states[s]
+}
+
+func (*systrayUI) SetIcon(s State, dot bool) {
+	name := iconName(s, dot)
 	switch runtime.GOOS {
 	case "windows":
 		systray.SetIcon(icon(name + ".ico"))

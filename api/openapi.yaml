@@ -226,6 +226,21 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/LoginItem' }
         default: { $ref: '#/components/responses/Problem' }
+  /api/settings/notify-window:
+    put:
+      operationId: putNotifyWindow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotifyWindow' }
+      responses:
+        '200':
+          description: The window after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotifyWindow' }
+        default: { $ref: '#/components/responses/Problem' }
   /api/setup:
     get:
       operationId: getSetup
@@ -333,6 +348,12 @@ paths:
                   notifications:
                     type: array
                     items: { $ref: '#/components/schemas/Notification' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/notifications/seen:
+    post:
+      operationId: markNotificationsSeen
+      responses:
+        '204': { description: 'New notifications are marked seen as of now' }
         default: { $ref: '#/components/responses/Problem' }
   /api/quit:
     post:
@@ -556,10 +577,17 @@ components:
     SettingsState:
       type: object
       additionalProperties: false
-      required: [appsDir, loginItem]
+      required: [appsDir, loginItem, notifyWindowMinutes]
       properties:
         appsDir: { type: string }
         loginItem: { $ref: '#/components/schemas/LoginItem' }
+        notifyWindowMinutes: { type: integer }
+    NotifyWindow:
+      type: object
+      additionalProperties: false
+      required: [minutes]
+      properties:
+        minutes: { type: integer }
     LoginItem:
       type: object
       additionalProperties: false

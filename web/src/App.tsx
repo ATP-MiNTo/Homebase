@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
+  launchOpenTarget,
   openSession,
   takeOAuthFinish,
   type OAuthFinish as FinishParams,
@@ -59,6 +60,11 @@ export function App() {
   }
   if (oauth) return <OAuthFinish params={oauth} onDone={onFinished} />;
   return (
-    <Home version={boot.session.version} notice={notice?.message} noticeFailed={notice?.failed} />
+    <Home
+      version={boot.session.version}
+      notice={notice?.message}
+      noticeFailed={notice?.failed}
+      openNotifications={launchOpenTarget() === 'notifications'}
+    />
   );
 }

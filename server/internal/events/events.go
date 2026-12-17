@@ -34,6 +34,8 @@ const (
 	Clone = "clone"
 	// Notification says the delivery log changed: a message was stored or its status changed.
 	Notification = "notification"
+	// News carries how many notifications are new (package notices), for the tray's dot.
+	News = "news"
 )
 
 // MaxTopics is how many log streams one connection may ask for.

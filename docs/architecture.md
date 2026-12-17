@@ -27,6 +27,7 @@ flowchart LR
     GHC[GitHub client<br/>netguard]
     HUB[Notification hub<br/>/hub/v1, hubrules]
     TRAY[Tray icon<br/>menu model, systray adapter]
+    NEWS[Notices<br/>new notifications, in memory]
   end
   PAGE -- same-origin fetch + cookie --> ROUTE --> MW --> API
   PAGE -- EventSource --> ROUTE
@@ -41,9 +42,13 @@ flowchart LR
   HUB -- signed webhook --> APPS
   HUB --> STORE
   HUB --> SSE
+  HUB -- in-process --> NEWS
+  NEWS --> STORE
+  NEWS --> SSE
   SUP -- token, running --> HUB
   SSE --> TRAY
   TRAY -- in-process --> SUP
+  TRAY -- in-process --> NEWS
 ```
 
 ## Rules
@@ -63,6 +68,9 @@ flowchart LR
 - Only `autostart` writes login items (a LaunchAgent, an autostart entry or a Run key value).
 - Only `tray` touches the system tray. It follows the SSE hub and calls the supervisor and launcher
   in-process, never the HTTP API.
+- Only `notices` counts new notifications, in memory. It reads the database once at start; `hub`
+  tells it about each stored batch, and its changes go out as one `news` SSE event, which the tray
+  follows. Nothing polls.
 - Data changes reach the page over SSE. The page never polls.
 
 ## Feature index

@@ -33,6 +33,8 @@ export interface HomeProps {
   /** A sentence to show on arrival, such as the result of a GitHub sign-in. */
   notice?: string;
   noticeFailed?: boolean;
+  /** Opens the Notifications drawer on arrival, as the tray's Notifications item asks. */
+  openNotifications?: boolean;
 }
 
 /**
@@ -50,7 +52,7 @@ function pendingTab(): { go: (url: string) => void; close: () => void } {
   };
 }
 
-export function Home({ version, notice, noticeFailed }: HomeProps) {
+export function Home({ version, notice, noticeFailed, openNotifications }: HomeProps) {
   const apps = useApps();
   const orphans = useOrphans();
   const stopOrphans = useStopOrphans();
@@ -63,7 +65,7 @@ export function Home({ version, notice, noticeFailed }: HomeProps) {
   const [detail, setDetail] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(Boolean(notice));
   const [addOpen, setAddOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(Boolean(openNotifications));
   const [quitOpen, setQuitOpen] = useState(false);
   const quitButton = useRef<HTMLButtonElement>(null);
 
