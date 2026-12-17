@@ -20,8 +20,8 @@ browser in with a one-time launch token. The page is a Vite + React build embedd
 
 - [scripts/start.mjs](../../scripts/start.mjs) - checks Go and Node, rebuilds when the source hash
   changed, runs `bin/homebase`. `start.sh`, `start.command` and `start.cmd` call it.
-- [server/cmd/homebase/main.go](../../server/cmd/homebase/main.go) - flags and the `git-askpass`
-  subcommand.
+- [server/cmd/homebase/main.go](../../server/cmd/homebase/main.go) - flags (including
+  `--no-tray`, see [tray.md](tray.md)) and the `git-askpass` subcommand.
 - [server/cmd/homebase/run.go](../../server/cmd/homebase/run.go) - start order, single instance,
   shutdown.
 - [server/internal/auth/launch.go](../../server/internal/auth/launch.go) and
@@ -42,7 +42,9 @@ browser in with a one-time launch token. The page is a Vite + React build embedd
 3. The page reads the fragment, posts it to `POST /api/session`, removes it from the address bar,
    then reads `GET /api/session` for the CSRF token.
 4. A second start finds the lock taken, reads `launch.token` and opens the browser on the running
-   instance.
+   instance. It shows no tray icon.
+5. Unless `--no-tray` is given, the running instance shows a tray icon ([tray.md](tray.md)); `run`
+   starts on a goroutine so the tray can own the main thread.
 
 ## Outside calls
 

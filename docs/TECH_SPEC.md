@@ -71,6 +71,7 @@ server/                       Go module github.com/ATP-MiNTo/HomeBase/server
   internal/tools/             required tool detection and version compare
   internal/github/            repository listing for Add from GitHub
   internal/events/            SSE hub
+  internal/tray/              tray icon: menu model, controller, systray adapter (build tag notray: none)
   internal/fake/              fake GitHub and test app (build tag e2e only)
   web.go                      go:embed of web/
   web/                        go:embed target, filled by the web build (only .gitkeep committed)
@@ -113,7 +114,7 @@ The scripts never run git.
 ### 4.2 Binary
 
 ```text
-homebase [--data-dir ~/.homebase] [--no-browser]
+homebase [--data-dir ~/.homebase] [--no-browser] [--no-tray]
 homebase git-askpass <prompt>     # internal, used by git (section 7.5)
 homebase --fake ...               # e2e build only (`-tags e2e`)
 ```
@@ -127,6 +128,13 @@ homebase --fake ...               # e2e build only (`-tags e2e`)
   folder scan, open browser.
 - Shutdown on SIGINT, SIGTERM, Windows console close, or `POST /api/quit`: stop every running app
   (8.6), close the database, remove `launch.token`.
+- Tray icon ([features/tray.md](features/tray.md)): unless `--no-tray` is given or the binary is
+  built with `-tags notray` (or on macOS without cgo), the main goroutine runs the tray's event
+  loop on the main OS thread and `run` runs on another goroutine. `run` reports the data dir lock
+  before the tray starts, so a second instance shows none. When `run` returns the tray quits and
+  the process exits with run's code; when the tray ends, `run` is cancelled. Tray Quit takes the
+  same path as `POST /api/quit`. The tray is `fyne.io/systray`: no C compiler on Windows and
+  Linux, cgo on macOS.
 - Logs go to stdout as JSON, through the redacting handler.
 
 ### 4.3 Launch token and session
@@ -622,7 +630,7 @@ GitHub Actions on every pull request:
 
 ## 19. Later
 
-- Tray icon and start at login.
+- Start at login.
 - Prebuilt binaries.
 - Branch picker in the page.
 - Dev mode with live reload for an app.

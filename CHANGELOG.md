@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.11.0] - 2026-12-17
+
+- HomeBase shows an icon in the system tray (menu bar on macOS) while it runs. Its menu shows
+  whether HomeBase runs and how many apps run or failed, opens the page or a running app, stops all
+  apps and quits. The icon has an idle, a running and a failed look. The page and the apps still
+  open in the browser.
+- New flag `--no-tray` and build tag `notray` leave HomeBase without the icon. A second start never
+  shows one. On macOS the icon needs cgo (Xcode command line tools); a build without it has none.
+  On Linux it needs a desktop with a StatusNotifier host.
+- The end-to-end tests start HomeBase with `--no-tray`.
+
 ## [0.10.1] - 2026-12-17
 
 - Stopping a desktop app on Windows now asks its windows to close (WM_CLOSE) first, because a

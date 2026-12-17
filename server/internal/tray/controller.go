@@ -1,0 +1,209 @@
+package tray
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
+)
+
+// Defaults of Config.
+const (
+	DefaultInterval    = 200 * time.Millisecond
+	DefaultResubscribe = time.Second
+	DefaultStopTimeout = 30 * time.Second
+)
+
+// Apps is the supervisor as the tray uses it. The list is built from memory.
+type Apps interface {
+	List() gen.AppList
+	StopAll(ctx context.Context)
+}
+
+// Subscriber is the events hub.
+type Subscriber interface {
+	Subscribe(topics ...string) *events.Subscription
+}
+
+// Config wires a Controller. Apps, Events, HomeURL, Open and Quit are required.
+type Config struct {
+	Apps   Apps
+	Events Subscriber
+	// HomeURL returns the page's launch URL. It holds a token and is never logged.
+	HomeURL func() string
+	Open    func(url string) error
+	// Quit ends HomeBase the way POST /api/quit does.
+	Quit func()
+	Log  *slog.Logger
+	// Interval is the shortest time between two renders.
+	Interval time.Duration
+	// Resubscribe is the wait before following the hub again after it dropped the subscription.
+	Resubscribe time.Duration
+	// StopTimeout bounds "Stop all apps".
+	StopTimeout time.Duration
+}
+
+// Controller keeps a UI in step with the app list and runs the menu's actions.
+type Controller struct {
+	cfg Config
+	ui  UI
+
+	mu       sync.Mutex
+	list     gen.AppList
+	last     View
+	rendered bool
+
+	quitting atomic.Bool
+	stopping atomic.Bool
+	stops    sync.WaitGroup
+}
+
+// NewController returns a controller for ui.
+func NewController(cfg Config, ui UI) *Controller {
+	if cfg.Interval <= 0 {
+		cfg.Interval = DefaultInterval
+	}
+	if cfg.Resubscribe <= 0 {
+		cfg.Resubscribe = DefaultResubscribe
+	}
+	if cfg.StopTimeout <= 0 {
+		cfg.StopTimeout = DefaultStopTimeout
+	}
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Controller{cfg: cfg, ui: ui}
+}
+
+// Run renders the tray and follows the hub with one subscription until ctx ends. Frames that
+// change the list arrive in bursts; they are coalesced into one render per Interval, and a render
+// that equals the last one changes nothing on screen. A dropped subscription is replaced.
+func (c *Controller) Run(ctx context.Context) {
+	c.ui.SetOnClick(c.click)
+	defer c.stops.Wait()
+	for {
+		sub := c.cfg.Events.Subscribe()
+		c.render()
+		if !c.follow(ctx, sub) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(c.cfg.Resubscribe):
+		}
+	}
+}
+
+// follow returns true when the subscription ended and false when ctx did.
+func (c *Controller) follow(ctx context.Context, sub *events.Subscription) bool {
+	defer sub.Close()
+	var timer *time.Timer
+	var fire <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-sub.Done():
+			return true
+		case f := <-sub.C:
+			if fire == nil && changesList(f) {
+				timer = time.NewTimer(c.cfg.Interval)
+				fire = timer.C
+			}
+		case <-fire:
+			fire = nil
+			c.render()
+		}
+	}
+}
+
+// changesList reports whether an SSE frame is one the menu depends on.
+func changesList(frame []byte) bool {
+	return bytes.HasPrefix(frame, []byte("event: "+events.Apps+"\n")) ||
+		bytes.HasPrefix(frame, []byte("event: "+events.AppStatus+"\n"))
+}
+
+func (c *Controller) render() {
+	list := c.cfg.Apps.List()
+	v := Build(list, c.quitting.Load())
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.list = list
+	if c.rendered && v.Equal(c.last) {
+		return
+	}
+	if !c.rendered || v.State != c.last.State {
+		c.ui.SetState(v.State)
+	}
+	if !c.rendered || v.Tooltip != c.last.Tooltip {
+		c.ui.SetTooltip(v.Tooltip)
+	}
+	c.ui.SetMenu(v.Items)
+	c.last, c.rendered = v, true
+}
+
+func (c *Controller) click(id string) {
+	switch id {
+	case IDOpenHome:
+		c.open(c.cfg.HomeURL())
+	case IDStopAll:
+		c.stopAll()
+	case IDQuit:
+		c.quitting.Store(true)
+		c.render()
+		c.cfg.Quit()
+	default:
+		if appID, ok := AppID(id); ok {
+			c.openApp(appID)
+		}
+	}
+}
+
+// openApp opens an app at its plain address. The open route with an app's sign-in link is not
+// used: it sits behind the session middleware, which refuses Sec-Fetch-Site none, the value of a
+// navigation that starts outside the browser.
+func (c *Controller) openApp(id string) {
+	c.mu.Lock()
+	var addr string
+	for _, a := range c.list.Apps {
+		if a.Id != nil && *a.Id == id && a.Address != nil {
+			addr = *a.Address
+			break
+		}
+	}
+	c.mu.Unlock()
+	if addr != "" {
+		c.open(addr)
+	}
+}
+
+func (c *Controller) open(url string) {
+	if err := c.cfg.Open(url); err != nil {
+		c.cfg.Log.Warn("tray could not open the browser", "err", err)
+	}
+}
+
+// stopAll stops every app in a goroutine, so the tray stays responsive, and ignores a second
+// click while one is running.
+func (c *Controller) stopAll() {
+	if !c.stopping.CompareAndSwap(false, true) {
+		return
+	}
+	c.stops.Go(func() {
+		defer c.stopping.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), c.cfg.StopTimeout)
+		defer cancel()
+		c.cfg.Apps.StopAll(ctx)
+	})
+}

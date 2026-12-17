@@ -26,6 +26,7 @@ flowchart LR
     SEC[(OS keychain<br/>vault.enc)]
     GHC[GitHub client<br/>netguard]
     HUB[Notification hub<br/>/hub/v1, hubrules]
+    TRAY[Tray icon<br/>menu model, systray adapter]
   end
   PAGE -- same-origin fetch + cookie --> ROUTE --> MW --> API
   PAGE -- EventSource --> ROUTE
@@ -41,6 +42,8 @@ flowchart LR
   HUB --> STORE
   HUB --> SSE
   SUP -- token, running --> HUB
+  SSE --> TRAY
+  TRAY -- in-process --> SUP
 ```
 
 ## Rules
@@ -57,6 +60,8 @@ flowchart LR
 - The hub is for apps, not the browser: `/hub/v1` answers on `127.0.0.1:4300` to a per-run bearer
   token and refuses requests with `Origin` or `Sec-Fetch-Site`. The GitHub token never reaches an
   app; an app's own hub token is the only HomeBase secret it gets.
+- Only `tray` touches the system tray. It follows the SSE hub and calls the supervisor and launcher
+  in-process, never the HTTP API.
 - Data changes reach the page over SSE. The page never polls.
 
 ## Feature index
@@ -77,3 +82,4 @@ flowchart LR
 | Notifications between apps | [features/notifications.md](features/notifications.md) | Built |
 | Open apps with their own sign-in | [features/open-sign-in.md](features/open-sign-in.md) | Built |
 | Desktop apps (installed builds) | [features/desktop-apps.md](features/desktop-apps.md) | Built |
+| Tray icon | [features/tray.md](features/tray.md) | Built |

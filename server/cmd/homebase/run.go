@@ -32,6 +32,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/store"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/supervisor"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/tools"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/tray"
 )
 
 // listenAddr is HomeBase's only address. The port is fixed: every app's browser data is tied to it.
@@ -45,6 +46,8 @@ type env struct {
 	version        string
 	// prompt reads the passphrase of the encrypted secrets file when there is no keychain.
 	prompt secrets.Prompter
+	// tray is nil when there is no tray. run reports the lock to it and starts its controller.
+	tray *trayLink
 }
 
 func launchURL(token string) string {
@@ -71,6 +74,7 @@ func run(ctx context.Context, o options, e env) error {
 		return openRunning(dir, o, e)
 	}
 	defer func() { _ = lock.Unlock() }()
+	e.tray.acquired()
 	if err := checkPrivateFiles(dir); err != nil {
 		return err
 	}
@@ -234,6 +238,16 @@ func run(ctx context.Context, o options, e env) error {
 
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
+	waitTray := e.tray.attach(ctx, tray.Config{
+		Apps:        apps,
+		Events:      hub,
+		HomeURL:     func() string { return launchURL(launcher.Current()) },
+		Open:        e.open,
+		Quit:        quit,
+		Log:         log,
+		StopTimeout: 2 * supervisor.StopGrace,
+	})
+	defer waitTray()
 	openPage(launchURL(launcher.Current()), o, e)
 	log.Info("listening", "addr", ln.Addr().String(), "version", e.version)
 
