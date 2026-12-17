@@ -76,16 +76,19 @@ func (s Start) For(goos string) []string {
 type Desktop struct {
 	Windows string
 	MacOS   string
+	Linux   string
 }
 
-// For returns the path for goos ("windows" or "darwin"), "" for any other OS or when the app has
-// no desktop build there.
+// For returns the path for goos ("windows", "darwin" or "linux"), "" for any other OS or when the
+// app has no desktop build there.
 func (d Desktop) For(goos string) string {
 	switch goos {
 	case "windows":
 		return d.Windows
 	case "darwin":
 		return d.MacOS
+	case "linux":
+		return d.Linux
 	}
 	return ""
 }
@@ -160,6 +163,7 @@ type raw struct {
 type rawDesktop struct {
 	Windows *string `json:"windows"`
 	MacOS   *string `json:"macos"`
+	Linux   *string `json:"linux"`
 }
 
 type rawNotifications struct {
@@ -320,20 +324,21 @@ func validPath(p string) bool {
 
 // Roots a desktop path must start with. Windows variable names are matched without regard to case.
 const (
-	winLocalPrefix    = `%localappdata%\programs\`
+	winLocalPrefix    = `%localappdata%\`
 	winProgramsPrefix = `%programfiles%\`
 	maxWindowsDesktop = 260
 	maxMacDesktop     = 512
+	maxLinuxDesktop   = 512
 )
 
 func checkDesktop(r *rawDesktop) (Desktop, *Error) {
 	var d Desktop
-	if r.Windows == nil && r.MacOS == nil {
-		return d, &Error{Field: "desktop", Code: CodeDesktop, Message: "must name windows, macos or both"}
+	if r.Windows == nil && r.MacOS == nil && r.Linux == nil {
+		return d, &Error{Field: "desktop", Code: CodeDesktop, Message: "must name windows, macos, linux or more than one"}
 	}
 	if r.Windows != nil {
 		if !validWindowsDesktop(*r.Windows) {
-			return d, &Error{Field: "desktop.windows", Code: CodeDesktop, Message: `must be an .exe path starting with %LOCALAPPDATA%\Programs\ or %ProgramFiles%\, with backslashes, no .. and no other %, at most 260 characters`}
+			return d, &Error{Field: "desktop.windows", Code: CodeDesktop, Message: `must be an .exe path starting with %LOCALAPPDATA%\ or %ProgramFiles%\, with backslashes, no .. and no other %, at most 260 characters`}
 		}
 		d.Windows = *r.Windows
 	}
@@ -343,11 +348,17 @@ func checkDesktop(r *rawDesktop) (Desktop, *Error) {
 		}
 		d.MacOS = *r.MacOS
 	}
+	if r.Linux != nil {
+		if !validLinuxDesktop(*r.Linux) {
+			return d, &Error{Field: "desktop.linux", Code: CodeDesktop, Message: "must be /usr/bin/<file>, /opt/<folder>/<file>, ~/.local/bin/<file> or ~/Applications/<file>, with no .., backslash or %, at most 512 characters"}
+		}
+		d.Linux = *r.Linux
+	}
 	return d, nil
 }
 
-// validWindowsDesktop: %LOCALAPPDATA%\Programs\ or %ProgramFiles%\, then backslash separated
-// nonempty segments ending in a nonempty name with the .exe extension.
+// validWindowsDesktop: %LOCALAPPDATA%\ (Programs\ included) or %ProgramFiles%\, then backslash
+// separated nonempty segments ending in a nonempty name with the .exe extension.
 func validWindowsDesktop(p string) bool {
 	if len(p) > maxWindowsDesktop || !utf8.ValidString(p) || hasHidden(p) || strings.Contains(p, "/") {
 		return false
@@ -398,6 +409,39 @@ func validMacDesktop(p string) bool {
 	}
 	for _, s := range segs {
 		if s == "." || s == ".." || s == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// validLinuxDesktop accepts /usr/bin/<file>, /opt/<dir>/.../<file> (two segments or more),
+// ~/.local/bin/<file> and ~/Applications/<file>. Prefixes are case sensitive.
+func validLinuxDesktop(p string) bool {
+	if len(p) > maxLinuxDesktop || !utf8.ValidString(p) || hasHidden(p) ||
+		strings.ContainsAny(p, `\%`) {
+		return false
+	}
+	var rest string
+	minSegs, maxSegs := 1, 1
+	switch {
+	case strings.HasPrefix(p, "/usr/bin/"):
+		rest = p[len("/usr/bin/"):]
+	case strings.HasPrefix(p, "/opt/"):
+		rest, minSegs, maxSegs = p[len("/opt/"):], 2, -1
+	case strings.HasPrefix(p, "~/.local/bin/"):
+		rest = p[len("~/.local/bin/"):]
+	case strings.HasPrefix(p, "~/Applications/"):
+		rest = p[len("~/Applications/"):]
+	default:
+		return false
+	}
+	segs := strings.Split(rest, "/")
+	if len(segs) < minSegs || (maxSegs > 0 && len(segs) > maxSegs) {
+		return false
+	}
+	for _, s := range segs {
+		if s == "" || s == "." || s == ".." {
 			return false
 		}
 	}

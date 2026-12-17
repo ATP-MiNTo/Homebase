@@ -12,7 +12,7 @@ approval, list, settings), M3 (start, stop, health, logs, proxy, quit, leftover 
 Playwright flows), the notification hub that lets apps notify each other (0.8.0), desktop launch
 mode, where an app's installed desktop build runs instead of its start command (0.10.0), the
 tray icon (0.11.0), start at login with a log file (0.12.0), and the status-aware tray icon with a
-notification dot (0.13.0).
+notification dot (0.13.0), and Linux desktop builds (0.14.0).
 RightRoom-3D is not yet on the protocol.
 
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.

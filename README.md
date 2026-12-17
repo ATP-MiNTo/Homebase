@@ -152,7 +152,7 @@ The file is at most 16 KiB and any field not listed here is an error.
 | `requires` | no | Minimum tool versions: `git`, `go`, `node`, `pnpm`, each as `">=X"`, `">=X.Y"` or `">=X.Y.Z"` |
 | `port` | no | A fixed port from 1024 to 65535, not 4300. The app is then not proxied and opens at `http://127.0.0.1:<port>`. For apps tied to a port, such as an OAuth callback |
 | `open` | no | A path HomeBase calls to get a sign-in link (see below) |
-| `desktop` | no | Where the installed desktop build is, per OS (`windows`, `macos`). When it is installed, Start runs it instead of `start` (see [docs/app-protocol.md](docs/app-protocol.md#6-desktop-builds)) |
+| `desktop` | no | Where the installed desktop build is, per OS (`windows`, `macos`, `linux`). When it is installed, Start runs it instead of `start` (see [docs/app-protocol.md](docs/app-protocol.md#6-desktop-mode)) |
 | `notifications` | no | Lets other apps notify this one (see Notifications) |
 
 Paths (`health`, `open`, `notifications.webhook`) start with `/`, contain no `//`, no space, no

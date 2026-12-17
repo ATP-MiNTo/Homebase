@@ -13,7 +13,7 @@ change to the id, origin, start command for this OS, port, desktop path for this
 - `apps.approved_fingerprint` and `apps.approved_at`.
 - `App.fingerprint`: SHA-256 hex of the canonical JSON of `{id, folder, origin, command, port}`
   plus `desktop` (the unexpanded path of the installed desktop build for this OS) when the manifest
-  names one, and `notifications: {accepts, webhook, from}` when the manifest has that block, in that
+  names one (a Windows, macOS or Linux path, whichever is this OS), and `notifications: {accepts, webhook, from}` when the manifest has that block, in that
   order (each left out when absent, so an app without them keeps the fingerprint it had before), where `folder` is the
   absolute cleaned path of the app folder, so a different folder with the same id, origin and
   command is not approved. Adding `folder` invalidated approvals stored before it (acceptable

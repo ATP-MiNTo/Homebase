@@ -69,8 +69,8 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
 5. The process ends: the run gets its exit code; a stop gives `stopped`; exit 0 gives `stopped`
    with the code; anything else `failed` with the last 50 lines. A desktop run that ends before its
    first health answer with code 75 or 0 is the "already open" handoff: `failed` with "<name> is
-   already open without HomeBase. Close it, then start it here so it gets notifications." and no
-   port retry ([desktop-apps.md](desktop-apps.md)). A proxied app that ended before it
+   already open without HomeBase. Close it, then start it here so it gets notifications." and is not
+   retried ([desktop-apps.md](desktop-apps.md)). A proxied app that ended before it
    was ready because another program took its port starts once more on a new port.
 6. Stop: `stopping`, then `Process.Stop`; a start still updating or checking tools is cancelled.
    Git writes of the update (`FastForward`, `Checkout`, `CheckoutDetach`) run on a context that

@@ -95,11 +95,13 @@ func TestFingerprintDesktop(t *testing.T) {
 	win.Desktop = `%LOCALAPPDATA%\Programs\A\a.exe`
 	other := base
 	other.Desktop = `%LOCALAPPDATA%\Programs\A\b.exe`
+	lin := base
+	lin.Desktop = "/opt/A/a"
 	n := base
 	n.Notifications = &Notifications{Accepts: []string{"alert"}, Webhook: "/n", From: []string{"b"}}
 	n.Desktop = win.Desktop
 	fps := map[string]bool{}
-	for _, in := range []Input{base, win, other, n} {
+	for _, in := range []Input{base, win, other, lin, n} {
 		fp := Fingerprint(in)
 		if fps[fp] {
 			t.Fatalf("%+v repeats a fingerprint", in)

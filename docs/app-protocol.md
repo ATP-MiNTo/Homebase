@@ -31,7 +31,7 @@ Version 1. How a project joins HomeBase. Background: [PRD.md](PRD.md).
 | `requires` | no | Tools and minimum versions. Known: `git`, `go`, `node`, `pnpm` |
 | `port` | no | Fixed port. The app is then not proxied and opens at `127.0.0.1:<port>`. Only for apps tied to a port, such as an OAuth callback |
 | `open` | no | Path HomeBase calls to get a sign-in link when the owner opens the app, for apps with their own one-time sign-in. Same rules as `health`. Not part of the approval. See [section 5](#5-apps-with-their-own-sign-in) |
-| `desktop` | no | Names the installed desktop build of the app per OS, so HomeBase starts it instead of the start command. Part of the approval. See [section 6](#6-desktop-builds) |
+| `desktop` | no | Names the installed desktop build of the app per OS (`windows`, `macos`, `linux`), so HomeBase starts it instead of the start command. Part of the approval. See [section 6](#6-desktop-mode) |
 | `notifications` | no | Lets other apps notify this one: `accepts` (message types), `webhook` (path) and `from` (sender ids or `["*"]`). Additive; the protocol stays `1`. See [notifications-protocol.md](notifications-protocol.md) |
 
 ## 2. Start script rules
@@ -139,41 +139,133 @@ func open(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-## 6. Desktop builds
+## 6. Desktop mode
 
-An app that ships as an installed desktop program (for example a Tauri build) can say where the
-program is. The clone stays the app's home: HomeBase still finds it there, approves it and gives it
-its id and hub token. Add a `desktop` object with a path for each OS that has an installed build:
+An app that ships as an installed desktop program (for example a Tauri or Electron build) can name
+that program in `homebase.json`. HomeBase then starts the installed program instead of the `start`
+command. The clone stays the app's home: HomeBase still finds it there, approves it and gives it its
+id, origin and hub token. This section is the whole contract for the app builder. In it, "the desktop
+build" is the installed program.
+
+### When Start uses the desktop build
+
+- The `desktop` block names a path for the OS HomeBase runs on, and that file is installed and usable
+  (see the rules below). Then Start runs it: no `git fetch`, no update, no `requires` check and no
+  browser tab opened by HomeBase. The program has its own window.
+- Otherwise Start runs the `start` command as in section 2, and nothing else changes. A path that is
+  not usable is logged as "desktop build not used".
+- "Run last working version" is always a source run, because it checks out an older commit of the
+  clone.
+
+### The `desktop` block
 
 ```json
 "desktop": {
-  "windows": "%LOCALAPPDATA%\\Programs\\Project Illusion\\project-illusion.exe",
-  "macos": "/Applications/Project Illusion.app/Contents/MacOS/project-illusion"
+  "windows": "%LOCALAPPDATA%\\My App\\My App.exe",
+  "macos": "/Applications/My App.app/Contents/MacOS/My App",
+  "linux": "/usr/bin/my-app"
 }
 ```
 
-| Key | Rule |
+Use the real installed paths: check each one after installing the build.
+
+At least one key is required. Any other key makes the app invalid. A key for another OS is ignored.
+Every path has at most 260 characters (`windows`) or 512 (`macos`, `linux`), is valid UTF-8, and has no
+control or invisible characters. Prefixes are exact; there is no other variable and no other `~`
+expansion (`%ProgramFiles(x86)%` and `~user/` are not accepted).
+
+| Key | Accepted shapes |
 |---|---|
-| `windows` | At most 260 characters, ending in `.exe`. Starts with exactly `%LOCALAPPDATA%\Programs\` or `%ProgramFiles%\`. Backslashes only, no `..`, no other `%`, no control or invisible characters |
-| `macos` | Exactly `/Applications/<name>.app/Contents/MacOS/<file>` or `~/Applications/<name>.app/Contents/MacOS/<file>`. At most 512 characters, no `..`, no control or invisible characters |
+| `windows` | `%LOCALAPPDATA%\<folder>\...\<name>.exe` or `%ProgramFiles%\<folder>\...\<name>.exe`. The variable name is not case sensitive. Backslashes only, nonempty segments, no `.` or `..`, none of `: * ? " < > \|`, no `%` after the prefix, ending in `.exe` |
+| `macos` | `/Applications/<name>.app/Contents/MacOS/<file>` or `~/Applications/<name>.app/Contents/MacOS/<file>`. Exactly that depth, no `.` or `..` |
+| `linux` | `/usr/bin/<file>` (one segment), `/opt/<folder>/.../<file>` (at least two segments), `~/.local/bin/<file>` (one segment) or `~/Applications/<file>` (one segment). Case sensitive, forward slashes only, no backslash, no `%`, nonempty segments, no `.` or `..` |
 
-At least one key is required and no other key is allowed.
+What HomeBase expands is only the prefixes `%LOCALAPPDATA%\` and `%ProgramFiles%\` (from the
+environment; both `%LOCALAPPDATA%` and `%ProgramFiles%` must be set and absolute),
+`/Applications`, `~/Applications`, `/usr/bin`, `/opt` and `~/.local/bin` (`~` is the user's home
+folder).
 
-- When `desktop` names a path for this OS and the file exists, Start runs it: no `git fetch`, no
-  update, no `requires` check, and no browser tab opened by HomeBase. The program updates itself.
-- When the block has no path for this OS, or the file is not installed, Start runs the `start`
-  command as in section 2. Nothing else changes.
-- The program gets exactly `--port N` and the variables of section 3, with the app folder as its
-  working directory. Listen on `127.0.0.1:N` and answer `health` as usual. It is not given
-  `--no-browser`, because it opens its own window; the proxy and `open` work as for any app.
-- HomeBase expands `%LOCALAPPDATA%`, `%ProgramFiles%` and `~` itself. The file must be a regular file,
-  and after following links it must still be inside that install folder, or it is not used.
-- The path is part of the approval. The owner sees "Runs the installed program at <path>".
-- Stop on Windows asks the program's top-level windows to close (WM_CLOSE) and waits up to 10 seconds
-  before ending it. Handle the close request and exit. On macOS and Linux it gets SIGTERM.
-- If the app is already open without HomeBase, a second launch usually hands over to that copy and
-  exits. Exit with code 75 in that case. Exit 0 before the first health answer is read the same way.
-  HomeBase then shows "<app name> is already open without HomeBase. Close it, then start it here so it
-  gets notifications." The copy that was already open has no hub token, so it cannot get notifications.
-- A HomeBase from before this field refuses a `homebase.json` with a `desktop` object (unknown field),
-  and lists the app as invalid. Use it only with a HomeBase that has it.
+HomeBase uses the file only when it is a regular file (and, on Linux, has an execute bit), and after
+following links it is still inside the install folder its path starts in. Otherwise the start falls
+back to a source run.
+
+The path is part of the approval, for the OS HomeBase runs on. The owner sees "Runs the installed
+program at <path>" and approves again when it changes.
+
+### Where common packagers install
+
+Check the real installed path on each OS: it depends on the packager's settings.
+
+| Packager and install | Value |
+|---|---|
+| Tauri 2, NSIS `currentUser` (default) | `windows`: `%LOCALAPPDATA%\<productName>\<mainBinaryName>.exe` |
+| Tauri 2, MSI, or NSIS `perMachine` | `windows`: `%ProgramFiles%\<productName>\<mainBinaryName>.exe` |
+| Electron-builder, NSIS per user | `windows`: `%LOCALAPPDATA%\Programs\<productName>\<productName>.exe` |
+| `.app` dragged from a dmg | `macos`: `/Applications/<productName>.app/Contents/MacOS/<mainBinaryName>` |
+| Tauri `.deb` or `.rpm` | `linux`: `/usr/bin/<binary>` |
+| Electron-builder `.deb` | `linux`: `/opt/<productName>/<binary>` |
+| AppImage | `linux`: `~/.local/bin/<name>` (copied there with `chmod +x`, under a stable name without the version) or `~/Applications/<name>` |
+
+### Launch
+
+The program is started without a shell, with the app folder (the clone) as its working directory and
+exactly one argument pair, `--port N`. It never gets `--no-browser` and never the manifest's `start`
+arguments. Its environment is HomeBase's, without any `HOMEBASE*` variable, plus `HOMEBASE=1`,
+`HOMEBASE_URL` and, when the app gets a hub token, `HOMEBASE_HUB_URL` and `HOMEBASE_HUB_TOKEN`
+(section 3 says what they mean). Its stdout and stderr go to the app's log in HomeBase, as for a source
+run, so never print a secret.
+
+### Port and health
+
+- Listen on `127.0.0.1:N`, not `0.0.0.0`, and serve the app's page and `health` on that port.
+- HomeBase sends `GET http://127.0.0.1:N<health>` at once and then every second, with a 2 second
+  timeout and without following redirects. Any status below 500 means ready, and the checks stop.
+- If the program is not ready after 10 minutes, HomeBase stops it and the start fails.
+- If another program takes the port before the app is ready and the manifest has no fixed `port`,
+  HomeBase starts the program once more on a new port. With a fixed `port` there is no retry.
+- The program's window should load `http://127.0.0.1:N/` itself. HomeBase's Open button still goes to
+  the app's proxied address (or `127.0.0.1:<port>` with a fixed `port`), or to its sign-in link when
+  the app has `open`, as for any app.
+
+### Stop and close
+
+- Windows: HomeBase posts WM_CLOSE to the program's top-level windows, waits 10 seconds, then ends the
+  whole job. Handle the close and exit. Keep the window a real top-level window: under HomeBase do not
+  hide to the tray on close. A program with no top-level window is ended at once, without the wait.
+- macOS and Linux: SIGTERM to the process group, then SIGKILL after 10 seconds. Handle SIGTERM and exit.
+  On macOS the app must quit, not just close its window.
+- A leftover run from an earlier HomeBase is ended with SIGTERM and then SIGKILL on macOS and Linux and
+  with `taskkill /T /F` on Windows.
+- Quitting HomeBase stops a desktop run the same way as Stop.
+
+### Already open
+
+If a copy of the program is already running (a single-instance program), the second launch must exit
+before it answers `health`, with code 75 (preferred) or 0. HomeBase then shows "<name> is already open
+without HomeBase. Close it, then start it here so it gets notifications." and does not retry. Any other
+exit code before the program is ready is the normal failure. An exit after ready is a normal stop (code
+0) or a failure. With a fixed `port` the copy that was already open may answer the health check first,
+so prefer no fixed `port`.
+
+### Updating the program
+
+HomeBase never updates or installs the desktop build. Guidance, not enforced: when `HOMEBASE=1`, do not
+install an update or restart the program from inside it, because a restart ends the run HomeBase is
+watching and loses the hub token. Checking for an update and telling the user is fine. Install updates
+when the program was not started by HomeBase.
+
+### Notifications
+
+They work as for a source run ([notifications-protocol.md](notifications-protocol.md)). HomeBase posts
+to the app's own webhook path (for example `/homebase/notify`) on its port, signed with
+`X-HomeBase-Signature: sha256=` and the hex HMAC-SHA256 of `timestamp + "." + body` keyed with
+`HOMEBASE_HUB_TOKEN`, with `X-HomeBase-Timestamp` and `X-HomeBase-Message-Id`. The app sends messages by
+posting to `HOMEBASE_HUB_URL` with `Authorization: Bearer $HOMEBASE_HUB_TOKEN`. The hub refuses a
+request that has an `Origin` or `Sec-Fetch-Site` header, so call it from the native or back-end side,
+not from the page JavaScript in the webview.
+
+### Compatibility
+
+A HomeBase from before this field refuses a `homebase.json` with a `desktop` object (unknown field) and
+lists the app as invalid. A HomeBase from before 0.14.0 refuses the `linux` key the same way, so use it
+only with 0.14.0 or later.
