@@ -107,6 +107,25 @@ describe('Home', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('shows the installed program an app with a desktop build would run', async () => {
+    const user = userEvent.setup();
+    list.apps[0] = { ...original, desktop: '%LOCALAPPDATA%\\Programs\\Illusion\\illusion.exe' };
+    renderHome();
+    await user.click(await screen.findByRole('button', { name: 'Review' }));
+    const dialog = screen.getByRole('dialog', { name: 'Run Illusion?' });
+    expect(within(dialog).getByText(/Runs the installed program at/)).toHaveTextContent(
+      'Runs the installed program at %LOCALAPPDATA%\\Programs\\Illusion\\illusion.exe',
+    );
+  });
+
+  it('shows no installed program line for an app without a desktop build', async () => {
+    const user = userEvent.setup();
+    list.apps[0] = original;
+    renderHome();
+    await user.click(await screen.findByRole('button', { name: 'Review' }));
+    expect(screen.queryByText(/Runs the installed program/)).toBeNull();
+  });
+
   it('shows who may notify an app that receives messages', async () => {
     const user = userEvent.setup();
     list.apps[0] = {

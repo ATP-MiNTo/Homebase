@@ -391,6 +391,7 @@ components:
           fast_forward,
           return_to_branch,
           rollback,
+          desktop_app,
           skip_offline,
           skip_no_access,
           skip_blocked,
@@ -399,6 +400,10 @@ components:
           skip_other_branch,
           skip_diverged,
         ]
+    RunMode:
+      type: string
+      description: How the current or last run was started. source runs the start command from the clone; desktop runs the installed desktop build.
+      enum: [source, desktop]
     ManifestError:
       type: object
       additionalProperties: false
@@ -438,6 +443,13 @@ components:
         offerLastGood: { type: boolean }
         commit: { type: string }
         notifications: { $ref: '#/components/schemas/AppNotifications' }
+        desktop:
+          type: string
+          description: The unexpanded path of the installed desktop build for this OS, as homebase.json names it. Absent when the manifest names none for this OS.
+        desktopAvailable:
+          type: boolean
+          description: True when that file was found at the last scan or start. A start then runs the desktop build.
+        runMode: { $ref: '#/components/schemas/RunMode' }
     AppNotifications:
       type: object
       additionalProperties: false

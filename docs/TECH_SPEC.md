@@ -25,7 +25,7 @@ the backend are treated as if they were on different machines (section 11).
 
 | Layer | Choice | Notes |
 |---|---|---|
-| Backend language | Go 1.26+ (toolchain 1.27.4) | Single binary, `net/http` with Go 1.22+ routing patterns |
+| Backend language | Go 1.26+ (toolchain 1.27.5) | Single binary, `net/http` with Go 1.22+ routing patterns |
 | HTTP router | `net/http` `ServeMux` | No framework. Middleware in `internal/api/mw`, copied from PRDashboards |
 | API contract | OpenAPI 3.0.3 in `api/openapi.yaml` | Go server interface via `oapi-codegen` (pinned as a `tool`), TS types via `openapi-typescript`. Generated code is committed; `pnpm gen` regenerates it |
 | Proxy | `net/http/httputil.ReverseProxy` | Websockets pass through (`Upgrade` handled by the standard library) |

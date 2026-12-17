@@ -31,6 +31,9 @@ func (m *Manager) viewRuntime(a *app, v *gen.App) {
 	if a.run != nil && a.run.commit != "" {
 		v.Commit = ptr(a.run.commit)
 	}
+	if a.lastMode != "" {
+		v.RunMode = ptr(gen.RunMode(a.lastMode))
+	}
 	v.OfferLastGood = m.offerLastGood(a)
 }
 

@@ -1,6 +1,14 @@
 import type { App } from '../api/types';
 import { Button, ButtonLink, Card, Code, LogView, Meta, Row, StatusPill } from '../ui';
-import { canStart, isActive, openAddress, problemOf, statusOf, updateText } from './appStatus';
+import {
+  canStart,
+  isActive,
+  openAddress,
+  problemOf,
+  statusOf,
+  updateText,
+  windowText,
+} from './appStatus';
 
 export interface AppActions {
   onReview: (app: App) => void;
@@ -21,6 +29,7 @@ export function AppCard({ app, actions, busy = false }: AppCardProps) {
   const status = statusOf(app.state);
   const problem = problemOf(app);
   const update = updateText(app);
+  const windowLine = windowText(app);
   const titleId = `app-${app.folder}`;
   const subtitle = app.address ?? (app.name ? app.folder : undefined);
   const runnable = Boolean(app.id);
@@ -74,6 +83,7 @@ export function AppCard({ app, actions, busy = false }: AppCardProps) {
     >
       {app.branch ? <Meta label="Branch">{app.branch}</Meta> : null}
       {update ? <Meta label="Update">{update}</Meta> : null}
+      {windowLine ? <p>{windowLine}</p> : null}
       {problem ? <p>{problem}</p> : null}
       {app.lastLines && app.lastLines.length > 0 && app.state === 'failed' ? (
         <LogView lines={app.lastLines} label={`Last lines of ${app.name ?? app.folder}`} />

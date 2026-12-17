@@ -441,7 +441,12 @@ export interface components {
         /** @enum {string} */
         AppState: "not_set_up" | "invalid" | "duplicate_id" | "needs_approval" | "stopped" | "updating" | "building" | "running" | "stopping" | "failed";
         /** @enum {string} */
-        UpdateOutcome: "none" | "up_to_date" | "fast_forward" | "return_to_branch" | "rollback" | "skip_offline" | "skip_no_access" | "skip_blocked" | "skip_fetch_failed" | "skip_local_changes" | "skip_other_branch" | "skip_diverged";
+        UpdateOutcome: "none" | "up_to_date" | "fast_forward" | "return_to_branch" | "rollback" | "desktop_app" | "skip_offline" | "skip_no_access" | "skip_blocked" | "skip_fetch_failed" | "skip_local_changes" | "skip_other_branch" | "skip_diverged";
+        /**
+         * @description How the current or last run was started. source runs the start command from the clone; desktop runs the installed desktop build.
+         * @enum {string}
+         */
+        RunMode: "source" | "desktop";
         ManifestError: {
             field: string;
             code: string;
@@ -470,6 +475,11 @@ export interface components {
             offerLastGood: boolean;
             commit?: string;
             notifications?: components["schemas"]["AppNotifications"];
+            /** @description The unexpanded path of the installed desktop build for this OS, as homebase.json names it. Absent when the manifest names none for this OS. */
+            desktop?: string;
+            /** @description True when that file was found at the last scan or start. A start then runs the desktop build. */
+            desktopAvailable?: boolean;
+            runMode?: components["schemas"]["RunMode"];
         };
         AppNotifications: {
             accepts: string[];

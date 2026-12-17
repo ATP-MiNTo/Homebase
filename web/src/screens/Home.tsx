@@ -16,7 +16,14 @@ import { AddFromGitHub } from './AddFromGitHub';
 import { AppCard, type AppActions } from './AppCard';
 import { AppDrawer } from './AppDrawer';
 import { ApprovalDialog } from './ApprovalDialog';
-import { groupOf, isActive, openRoute, proxyAddress, type Group } from './appStatus';
+import {
+  groupOf,
+  isActive,
+  openRoute,
+  proxyAddress,
+  startsAsDesktop,
+  type Group,
+} from './appStatus';
 import { NotificationsDrawer } from './NotificationsDrawer';
 import { QuitDialog } from './QuitDialog';
 import { SettingsDrawer } from './SettingsDrawer';
@@ -79,10 +86,16 @@ export function Home({ version, notice, noticeFailed }: HomeProps) {
   // The tab is opened inside the click so the browser does not block it, and pointed at the app
   // once the start is accepted.
   const openAfter = (
-    mutate: (id: string, o: { onSuccess: () => void; onError: () => void }) => void,
+    mutate: (id: string, o?: { onSuccess: () => void; onError: () => void }) => void,
     a: App,
+    lastGood = false,
   ) => {
     if (!a.id) return;
+    // A desktop app opens its own window, so no tab is opened for it.
+    if (!lastGood && startsAsDesktop(a)) {
+      mutate(a.id);
+      return;
+    }
     const tab = pendingTab();
     const id = a.id;
     // An app with its own sign-in link opens through HomeBase's open route, which shows "Starting"
@@ -95,7 +108,7 @@ export function Home({ version, notice, noticeFailed }: HomeProps) {
     onReview: (a) => setReviewing(a.folder),
     onDetails: (a) => setDetail(a.folder),
     onStart: (a) => openAfter(start.mutate, a),
-    onLastGood: (a) => openAfter(startLastGood.mutate, a),
+    onLastGood: (a) => openAfter(startLastGood.mutate, a, true),
     onStop: (a) => a.id && stop.mutate(a.id),
     onRestart: (a) => a.id && restart.mutate(a.id),
   };

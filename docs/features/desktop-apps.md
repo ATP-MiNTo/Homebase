@@ -1,0 +1,114 @@
+# Desktop apps
+
+Status: Built. PRD: [5.6](../PRD.md#56-running). Spec: [8](../TECH_SPEC.md#8-running-apps). Related: [running.md](running.md), [updating.md](updating.md), [approval.md](approval.md), [discovery.md](discovery.md), [proxy.md](proxy.md), [../app-protocol.md](../app-protocol.md).
+
+## Purpose
+
+An app can be built and installed as a desktop program (for example a Tauri build). HomeBase then
+starts that installed program instead of the app's start command. The clone in the apps folder
+stays the app's home: it is still discovered, approved, listed and given its id, origin and hub
+token from there. A new optional `desktop` block in `homebase.json` names the installed program per
+OS. When the block names a program for this OS and that file exists, Start makes a desktop run.
+Otherwise it makes a source run, exactly as before.
+
+Not in the PRD or spec. A desktop run does not update the clone and does not open a browser tab: the
+program has its own window and updates itself. HomeBase does not install the program.
+
+## Data model
+
+- `homebase.json` `desktop`: an object with `windows` and `macos`, each optional, at least one.
+  Parsed into `manifest.Desktop`; `Desktop.For(goos)` gives the path for "windows" or "darwin" and
+  "" for any other OS ([app-protocol.md](../app-protocol.md#6-desktop-builds)).
+- `approval.Input.Desktop`: the unexpanded path for this OS, `omitempty`, placed before
+  `notifications`, so an app without a desktop path keeps the fingerprint it had before
+  ([approval.md](approval.md)).
+- `runs.update_outcome` holds `desktop_app` for a desktop run. `runs.commit` is empty.
+- `App` fields in `api/openapi.yaml`: `desktop` (the unexpanded path for this OS, absent when the
+  manifest names none), `desktopAvailable` (the file was found at the last scan, folder change or
+  Start) and `runMode` (`source` or `desktop`, the mode of the current or last run, absent before
+  the first start). `UpdateOutcome` gains `desktop_app`.
+- In memory per app: `desktopOK` and `lastMode`; per run: `mode`.
+
+## Code map
+
+- [server/internal/manifest/manifest.go](../../server/internal/manifest/manifest.go) - `Desktop`,
+  `Desktop.For`, `checkDesktop`, `validWindowsDesktop`, `validMacDesktop`, code
+  `manifest_bad_desktop`.
+- [server/internal/approval/approval.go](../../server/internal/approval/approval.go) -
+  `Input.Desktop`.
+- [server/internal/supervisor/desktop.go](../../server/internal/supervisor/desktop.go) -
+  `chooseMode` (pure), `DesktopEnv`, `resolveDesktop` (expands, stats, resolves links, checks the
+  root), `Manager.probeDesktop`.
+- [server/internal/supervisor/lifecycle.go](../../server/internal/supervisor/lifecycle.go) -
+  `launch` picks the mode, `launchDesktop`, `markSource`, `spawn` (arguments by mode).
+- [server/internal/supervisor/manager.go](../../server/internal/supervisor/manager.go) -
+  `probeEntries` (on `Replace` and `Change`), the fingerprint and the `App` view.
+- [web/src/screens/Home.tsx](../../web/src/screens/Home.tsx) (no pending tab),
+  [AppCard.tsx](../../web/src/screens/AppCard.tsx),
+  [ApprovalDialog.tsx](../../web/src/screens/ApprovalDialog.tsx) and
+  [appStatus.ts](../../web/src/screens/appStatus.ts) (`startsAsDesktop`, `windowText`).
+
+## Key flows
+
+1. Scan or folder change: `Replace` and `Change` call `probeEntries` before taking the lock. It runs
+   `resolveDesktop` once for each app whose manifest names a program for this OS and stores
+   `desktopOK`. The list reads only `desktopOK`; it never touches the file system.
+2. Start: `begin` sets `building` instead of `updating` when `chooseMode(declared, desktopOK,
+   lastGood)` says desktop. `launch` then runs `resolveDesktop` once more (the one stat of the
+   click), stores the result in `desktopOK` (publishing `app-status` when it changed) and calls
+   `chooseMode` again. "Run last working version" is always a source run.
+3. Desktop run (`launchDesktop`): no `prepare` (no fetch, no rollback, no `Reload`), no `Tools.Check`,
+   no `Git.Head`. It checks the approval and the id again, sets the update outcome `desktop_app`,
+   and `spawn` starts the resolved absolute path with exactly `--port N`, in the app folder, with
+   the same environment as a source run (`HOMEBASE`, `HOMEBASE_URL`, the run's hub token).
+   Health, ready, stop and exit handling are the same as for a source run.
+4. Source run: `markSource` records the mode and, when the scan had promised a desktop build that
+   is gone, puts the card back to `updating`; then `prepare`, tools and spawn as in
+   [running.md](running.md).
+5. Page: for an app with `desktop` and `desktopAvailable`, Start opens no tab. A running desktop app
+   shows "Running in its own window" and keeps Open, which goes to the proxied address or the sign-in
+   route as before.
+
+## Outside calls
+
+None. A desktop run makes no `git fetch`.
+
+## Rules and invariants
+
+- A desktop path is one of: `%LOCALAPPDATA%\Programs\...\<name>.exe` or `%ProgramFiles%\...\<name>.exe`
+  (Windows), `/Applications/<name>.app/Contents/MacOS/<file>` or the same under `~/Applications`
+  (macOS). The manifest parser checks the shape (length, no control or invisible characters, no
+  `..`, no other `%`, `.exe`); `resolveDesktop` checks it again.
+- Only `supervisor` touches the file system and the environment for this: `LOCALAPPDATA` and
+  `ProgramFiles` must be set and absolute; `~` is the user's home folder. The program must be a
+  regular file, and after `EvalSymlinks` it must still be under the resolved install folder
+  (`%LOCALAPPDATA%\Programs`, `%ProgramFiles%`, `/Applications`, `~/Applications`). A link leading
+  out is refused and the start falls back to a source run.
+- The path is part of the approval, so a pull cannot point Start at another program without the owner
+  seeing it. `launchDesktop` also refuses a run whose current manifest names another path than the
+  one that was resolved.
+- A desktop run is started without a shell and without `open -a`; the arguments are exactly
+  `--port N`, never `--no-browser` and never the manifest's start arguments.
+- No per-request work: availability is stored in memory and refreshed only by a scan, a folder change
+  and a Start click. A program installed after the scan is found at the next Start, and the card shows
+  its mode then. If the page opened a tab before it knew, that tab shows HomeBase's "Starting" page and
+  then the app's own page through the proxy.
+- No update outcome other than `desktop_app`, and no "Run last working version" offer, for a desktop
+  run; the stored last working commit is left as it was.
+- `proc`, `registry`, `hub`, `proxy` and `gitops` are unchanged.
+
+## Tests
+
+- [server/internal/manifest/manifest_test.go](../../server/internal/manifest/manifest_test.go) -
+  `TestParseDesktop`, `TestParseDesktopErrors`.
+- [server/internal/approval/approval_test.go](../../server/internal/approval/approval_test.go) -
+  pinned hashes without `desktop`, `TestFingerprintDesktop`.
+- [server/internal/supervisor/desktop_test.go](../../server/internal/supervisor/desktop_test.go) -
+  `chooseMode`, `resolveDesktop` (both OS families on a temporary root, links out of the root), a
+  desktop run with the test app (arguments, no git, no tool check), fallback to a source run,
+  availability checked at Start, the approval of the path, no last working version.
+- [web/src/screens/Run.test.tsx](../../web/src/screens/Run.test.tsx),
+  [Home.test.tsx](../../web/src/screens/Home.test.tsx) and
+  [appStatus.test.ts](../../web/src/screens/appStatus.test.ts) - no tab for a desktop start, the
+  own-window line, the approval line, the update text.
+- No end-to-end spec: the e2e fakes have no desktop program yet.

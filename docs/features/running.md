@@ -1,6 +1,6 @@
 # Running apps
 
-Status: Built. PRD: [5.6](../PRD.md#56-running). Spec: [8](../TECH_SPEC.md#8-running-apps). Related: [updating.md](updating.md), [proxy.md](proxy.md), [quit.md](quit.md), [approval.md](approval.md), [notifications.md](notifications.md), [open-sign-in.md](open-sign-in.md).
+Status: Built. PRD: [5.6](../PRD.md#56-running). Spec: [8](../TECH_SPEC.md#8-running-apps). Related: [updating.md](updating.md), [desktop-apps.md](desktop-apps.md), [proxy.md](proxy.md), [quit.md](quit.md), [approval.md](approval.md), [notifications.md](notifications.md), [open-sign-in.md](open-sign-in.md).
 
 ## Purpose
 
@@ -18,7 +18,8 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
 - `apps.last_good_commit`: the commit of the last run that became ready.
 - `<data-dir>/logs/<id>/last.log`: the log of the current or last run, at most 5 MB.
 - `App` fields: `state`, `message`, `exitCode`, `lastLines` (last 50 lines of a failed run),
-  `commit`, `update`, and `opensWithSignIn` ([open-sign-in.md](open-sign-in.md)).
+  `commit`, `update`, `opensWithSignIn` ([open-sign-in.md](open-sign-in.md)), and `runMode`,
+  `desktop` and `desktopAvailable` ([desktop-apps.md](desktop-apps.md)).
 - API: `POST /api/apps/{id}/start|stop|restart` (202), `GET|DELETE /api/apps/{id}/logs`,
   `GET /api/apps/{id}/runs`, `GET /api/tools`.
 - SSE: `app-status` for every state change; `log {id, lines, reset}` every 100 ms for apps whose
@@ -53,9 +54,13 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
    same "Starting" page and then redirects to the sign-in link.
 2. `Manager.begin` refuses unless the app is approved, valid, unique and stopped or failed; sets
    `updating` and returns 202.
+   An app whose manifest names an installed desktop build for this OS, found on disk, makes a desktop
+   run instead: no update, no tool check, no git, and no tab opened by the page. See
+   [desktop-apps.md](desktop-apps.md); the steps below describe a source run.
 3. `prepare` runs the update ([updating.md](updating.md)); `launch` checks approval again, runs `Tools.Check`, reads the head commit, then `spawn` picks
    the port (a free one, or the manifest port, failing with the holder named when it is taken),
-   starts the command with `--port N --no-browser`, `HOMEBASE=1`, `HOMEBASE_URL`, and the run's own
+   starts the command with `--port N --no-browser` (a desktop run starts the installed program with
+   `--port N` only), `HOMEBASE=1`, `HOMEBASE_URL`, and the run's own
    `HOMEBASE_HUB_URL` and `HOMEBASE_HUB_TOKEN` ([notifications.md](notifications.md)), and stores
    the run.
 4. `health` sends `GET http://127.0.0.1:<port><health>` every second (2 s timeout) until a status
@@ -102,6 +107,7 @@ None. Tool versions run local commands once per HomeBase run.
 - [server/internal/proc/proc_test.go](../../server/internal/proc/proc_test.go)
 - [server/internal/tools/tools_test.go](../../server/internal/tools/tools_test.go)
 - [server/internal/supervisor/lifecycle_test.go](../../server/internal/supervisor/lifecycle_test.go)
+- [server/internal/supervisor/desktop_test.go](../../server/internal/supervisor/desktop_test.go)
 - [server/internal/supervisor/hub_test.go](../../server/internal/supervisor/hub_test.go)
 - [server/internal/supervisor/logs_test.go](../../server/internal/supervisor/logs_test.go)
 - [server/internal/api/apps_test.go](../../server/internal/api/apps_test.go)

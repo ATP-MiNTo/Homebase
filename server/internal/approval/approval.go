@@ -18,8 +18,10 @@ type Notifications struct {
 // Input is what an approval covers: the app's id, the absolute cleaned path of its folder, its
 // origin, the start command for this OS, its direct port (0 when proxied) and, when it receives
 // messages from other apps, who may send them. A change to any of them needs a new approval, so a
-// different folder with the same id and command is not approved. Notifications is last and
-// omitted when nil, so an app without it keeps the fingerprint it had before the field existed.
+// different folder with the same id and command is not approved. Desktop is the unexpanded path
+// of the installed desktop build for this OS (for example %LOCALAPPDATA%\Programs\A\a.exe), so
+// the program HomeBase would run is what the owner approved. Desktop and Notifications are last and
+// omitted when empty, so an app without them keeps the fingerprint it had before the fields existed.
 // The health and open paths are not part of it: they only choose a path on the app's own port.
 type Input struct {
 	ID            string         `json:"id"`
@@ -27,6 +29,7 @@ type Input struct {
 	Origin        string         `json:"origin"`
 	Command       []string       `json:"command"`
 	Port          int            `json:"port"`
+	Desktop       string         `json:"desktop,omitempty"`
 	Notifications *Notifications `json:"notifications,omitempty"`
 }
 
