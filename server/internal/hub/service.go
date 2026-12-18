@@ -48,6 +48,12 @@ type Apps interface {
 	Opener(id string) (port int, open string, ok bool)
 }
 
+// Updater is the supervisor's side of POST /hub/v1/self/update. It is called in process. The hub
+// never starts or stops a process; it only maps the errors in problemOf (package supervisor).
+type Updater interface {
+	RequestSelfUpdate(id, version string) error
+}
+
 // Publisher sends SSE events.
 type Publisher interface {
 	Publish(event string, payload any) error
@@ -60,8 +66,10 @@ type Notices interface {
 
 // Config holds what the service needs.
 type Config struct {
-	Store     Store
-	Apps      Apps
+	Store Store
+	Apps  Apps
+	// Updater takes the update requests of apps; nil refuses them as not a desktop run.
+	Updater   Updater
 	Tokens    *Tokens
 	Publisher Publisher
 	// Notices counts the new notifications for the tray; nil when nothing counts them.

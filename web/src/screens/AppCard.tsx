@@ -10,6 +10,9 @@ import {
   windowText,
 } from './appStatus';
 
+/** Shown instead of Stop and Restart while an update installs. Same words as the API's 409. */
+const INSTALLING = 'Installing an update. It stops by itself when the install ends.';
+
 export interface AppActions {
   onReview: (app: App) => void;
   onStart: (app: App) => void;
@@ -33,6 +36,8 @@ export function AppCard({ app, actions, busy = false }: AppCardProps) {
   const titleId = `app-${app.folder}`;
   const subtitle = app.address ?? (app.name ? app.folder : undefined);
   const runnable = Boolean(app.id);
+  // An install run cannot be stopped; it ends by itself.
+  const installing = app.installing === true;
   return (
     <Card
       labelledBy={titleId}
@@ -62,12 +67,12 @@ export function AppCard({ app, actions, busy = false }: AppCardProps) {
                 Open
               </ButtonLink>
             ) : null}
-            {isActive(app) && app.state !== 'stopping' ? (
+            {isActive(app) && app.state !== 'stopping' && !installing ? (
               <Button variant="danger" disabled={busy} onClick={() => actions.onStop(app)}>
                 Stop
               </Button>
             ) : null}
-            {app.state === 'running' ? (
+            {app.state === 'running' && !installing ? (
               <Button disabled={busy} onClick={() => actions.onRestart(app)}>
                 Restart
               </Button>
@@ -85,6 +90,7 @@ export function AppCard({ app, actions, busy = false }: AppCardProps) {
       {update ? <Meta label="Update">{update}</Meta> : null}
       {windowLine ? <p>{windowLine}</p> : null}
       {problem ? <p>{problem}</p> : null}
+      {installing ? <p>{INSTALLING}</p> : null}
       {app.lastLines && app.lastLines.length > 0 && app.state === 'failed' ? (
         <LogView lines={app.lastLines} label={`Last lines of ${app.name ?? app.folder}`} />
       ) : null}

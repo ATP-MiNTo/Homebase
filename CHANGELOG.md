@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.15.0] - 2026-12-18
+
+- Added: a desktop app can install its own updates through HomeBase. With `"update": "homebase"` in
+  its `desktop` block (part of the approval), the app asks `POST /hub/v1/self/update` once it has a
+  verified update. HomeBase stops it, runs the approved program with `--install-update`, waits for the
+  whole install to end (up to 10 minutes), and starts the app again. The card shows "Installing update"
+  and Stop and Restart wait until it ends. Needs HomeBase 0.15.0 or later; the contract is in
+  `docs/app-protocol.md`.
+
 ## [0.14.2] - 2026-12-18
 
 - Fixed: on Windows, stopping a Tauri desktop app (from the tray, the page or Quit) hung for 10 seconds

@@ -14,13 +14,25 @@ desktop run.
 Otherwise it makes a source run, exactly as before.
 
 Not in the PRD or spec. A desktop run does not update the clone and does not open a browser tab: the
-program has its own window and updates itself. HomeBase does not install the program.
+program has its own window and updates itself. HomeBase does not download, check or install the
+program. An app that opts in with `desktop.update` (0.15.0) can ask HomeBase to stop it, run its
+installer mode (`--install-update`), wait for the whole install and start it again. The app owns its
+updater, installer and keys; HomeBase only runs the approved program with that fixed argument.
 
 ## Data model
 
 - `homebase.json` `desktop`: an object with `windows`, `macos` and `linux`, each optional, at least
   one. Parsed into `manifest.Desktop`; `Desktop.For(goos)` gives the path for "windows", "darwin" or
   "linux" and "" for any other OS ([app-protocol.md](../app-protocol.md#6-desktop-mode)).
+- `homebase.json` `desktop.update`: the string `"homebase"`, optional, no path key. Parsed by hand from
+  a `*json.RawMessage` (any other value or type is `manifest_bad_desktop`, field `desktop.update`) into
+  `manifest.Desktop.Update bool`. `{"update":"homebase"}` alone is invalid.
+- `approval.Input.DesktopUpdate` (`desktop_update`, `omitempty`): set only when the app has a desktop path
+  for this OS and opts in, so every other app keeps its fingerprint.
+- `runs.mode` also holds `install` (migration 0004 rebuilds `runs` to widen the CHECK).
+- In memory: `installs[id]` (when the last install run started, the cooldown), `run.install` (the version
+  asked for), `run.installEnds` (the deadline of the wait).
+- `App` also has `desktopUpdate` and `installing` (booleans).
 - `approval.Input.Desktop`: the unexpanded path for this OS, `omitempty`, placed before
   `notifications`, so an app without a desktop path keeps the fingerprint it had before
   ([approval.md](approval.md)).
@@ -37,10 +49,16 @@ program has its own window and updates itself. HomeBase does not install the pro
 ## Code map
 
 - [server/internal/manifest/manifest.go](../../server/internal/manifest/manifest.go) - `Desktop`,
-  `Desktop.For`, `checkDesktop`, `validWindowsDesktop`, `validMacDesktop`, `validLinuxDesktop`, code
+  `Desktop.For`, `Desktop.Update`, `checkDesktop`, `validWindowsDesktop`, `validMacDesktop`, `validLinuxDesktop`, code
   `manifest_bad_desktop`.
 - [server/internal/approval/approval.go](../../server/internal/approval/approval.go) -
-  `Input.Desktop`.
+  `Input.Desktop`, `Input.DesktopUpdate`.
+- [server/internal/supervisor/install.go](../../server/internal/supervisor/install.go) -
+  `RequestSelfUpdate`, `startInstall`, `runInstall`, `endInstall`, `QuitLimit`.
+- [server/internal/proc](../../server/internal/proc) - `Spec.Install`, `Process.WaitTree`.
+- [server/internal/hub/handler.go](../../server/internal/hub/handler.go) - `UpdateSelf`, `limitBody`,
+  the problem codes; [api/hub-openapi.yaml](../../api/hub-openapi.yaml) `updateSelf`.
+- [server/internal/store/migrations/0004_run_mode_install.sql](../../server/internal/store/migrations/0004_run_mode_install.sql).
 - [server/internal/supervisor/desktop.go](../../server/internal/supervisor/desktop.go) -
   `chooseMode` (pure), `DesktopEnv` (environment, home, and the folders `/Applications`, `/usr/bin` and `/opt`
   stand for, so tests can move them), `resolveDesktop` (expands, stats, checks the execute bit on
@@ -91,9 +109,34 @@ program has its own window and updates itself. HomeBase does not install the pro
    shows "Running in its own window" and keeps Open, which goes to the proxied address or the sign-in
    route as before.
 
+6. Update through HomeBase (`supervisor/install.go`). The app (`HOMEBASE_DESKTOP_UPDATE=1` in its
+   environment) posts `POST /hub/v1/self/update` once it has a verified update. The hub calls
+   `Manager.RequestSelfUpdate(id, version)`, which checks under the lock: a ready desktop run
+   (`ErrNotDesktopRun`, `ErrRunNotReady`), the current approved manifest still opts in
+   (`ErrUpdateNotApproved`), no install pending (`ErrUpdateInProgress`, which Stop and Restart
+   answer as `supervisor.ErrInstalling`) and the 10-minute cooldown (`UpdateTooSoonError`). These
+   errors live in the pure package `hubrules`, so the hub does not import `supervisor`. It sets the state `updating` with "Installing update <version>", sets
+   `installing` and stops the run with the normal Stop.
+7. When the program has exited, `finish` hands the run to `startInstall`, which marks the run mode
+   `install`. `runInstall` runs the approved program again (the same `resolveDesktop` and approval
+   checks as `launchDesktop`), with exactly `--install-update`, the clone as working directory, no
+   `--port`, no hub token, `HOMEBASE=1` and `HOMEBASE_URL` only, and `proc.Spec.Install`. Output goes to
+   the app's log. `Process.WaitTree` waits for the direct child and then for the whole job or group to
+   be empty, up to `InstallLimit` (10 minutes; `Config.InstallLimit` in tests). Windows waits on the job's
+   completion port for `JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO`; Unix checks `kill(-pgid, 0)` every 250 ms
+   until ESRCH. On a timeout the tree is ended.
+8. `endInstall` decides by exit code: 0 or 76 start the app through the normal desktop launch (and when
+   the program is missing then: Failed, "The program is missing after the update.", never a source run);
+   75 is Failed with the already-open message; any other code is Failed, "The update did not install
+   (code N)." with the last log lines; a timeout is Failed, "The update did not finish in 10 minutes.".
+   Nothing starts after a failure. "install requested" and "install finished" go to HomeBase's log with
+   the app id, version and code only.
+9. While installing, Stop and Restart answer `ErrInstalling` (API 409 `installing`, "Installing an
+   update. It stops by itself when the install ends."). The page hides both buttons.
+
 ## Outside calls
 
-None. A desktop run makes no `git fetch`.
+None. A desktop run makes no `git fetch`. The hub route is the app calling HomeBase, not the reverse.
 
 ## Rules and invariants
 
@@ -129,8 +172,23 @@ None. A desktop run makes no `git fetch`.
   until the kill.
 - Leftover desktop runs are ended by pid: SIGTERM then SIGKILL on Unix, `taskkill /T /F` on Windows,
   with no WM_CLOSE. Quit uses the normal Stop path ([quit.md](quit.md)).
-- HomeBase never updates or installs the desktop build. An app that is run by HomeBase
-  (`HOMEBASE=1`) should not update or restart itself; this is guidance in the protocol, not enforced.
+- HomeBase never downloads, checks, verifies or installs a desktop build. It only runs the approved
+  program with `--install-update`, for an app that opted in, and handles no installer bytes, keys or
+  release URLs. An app without the opt-in that is run by HomeBase (`HOMEBASE=1`) should not update or
+  restart itself; that is guidance, not enforced.
+- `HOMEBASE_DESKTOP_UPDATE=1` is set only on a desktop run whose approved manifest opts in; never on a
+  source run and never on an install run. The install run has no hub token and no port, so HomeBase
+  hands the installer no credential.
+- Only the install run's Windows job lacks `KILL_ON_JOB_CLOSE` (and on Linux only it lacks
+  `Pdeathsig`); it can outlive HomeBase. HomeBase ends a still-running install tree only on the timeout.
+  At the next start `scanOrphans` leaves an install run alone while its process is alive.
+- The hub route has the same chain as the other hub routes, a 1 KiB body limit that answers 413 before
+  the schema, and the version pattern; nothing from the request selects the program, a path or an
+  argument. At most one install run per app every 10 minutes and one request per run.
+- `StopAll` does not stop an install run: it waits for it, up to the time left of the limit. The quit
+  path and the tray's "Stop all apps" extend their timeouts by that time (`Manager.QuitLimit`).
+  It sets that app's `stayStopped` flag, so that one install ends in Stopped without a restart;
+  `endInstall` clears the flag, and so does a start, so a later install restarts normally.
 - `registry`, `hub`, `proxy` and `gitops` are unchanged.
 
 ## Tests
@@ -139,7 +197,7 @@ None. A desktop run makes no `git fetch`.
   `TestParseDesktop`, `TestParseDesktopErrors` (every shape and refusal for all three OS keys,
   `%LOCALAPPDATA%\<name>`, all three keys together, Linux only).
 - [server/internal/approval/approval_test.go](../../server/internal/approval/approval_test.go) -
-  pinned hashes without `desktop`, `TestFingerprintDesktop` (a path for each OS family changes it).
+  pinned hashes without `desktop`, `TestFingerprintDesktopUpdate`, `TestFingerprintDesktop` (a path for each OS family changes it).
 - [server/internal/supervisor/desktop_test.go](../../server/internal/supervisor/desktop_test.go) -
   `chooseMode`, `resolveDesktop` (Windows and macOS on a temporary root, links out of the root),
   `TestResolveDesktopLinux` (each root, not found, not executable) and
@@ -148,6 +206,20 @@ None. A desktop run makes no `git fetch`.
   availability checked at Start, the approval of the path, no last working version, the
   already-open handoff (exit 75 and 0, not for exit 3, not for a source run that exits 0), the run
   mode surviving a restart.
+- [server/internal/supervisor/install_test.go](../../server/internal/supervisor/install_test.go) - the
+  install run with the test app (`--install-update`, `TESTAPP_INSTALL_EXIT`, `TESTAPP_INSTALL_CHILD`):
+  0 and 76 restart, 75, 3 and a timeout fail without a restart and the child ends, Stop and Restart
+  refused, the refusals of the route, the cooldown, a missing program after the install, `StopAll`
+  waiting and not affecting later installs, the environment variable only when opted in, a live install run left alone at start.
+- [server/internal/proc/tree_test.go](../../server/internal/proc/tree_test.go),
+  [install_unix_test.go](../../server/internal/proc/install_unix_test.go) and
+  [install_windows_test.go](../../server/internal/proc/install_windows_test.go) - `WaitTree` waits for a
+  child that outlives its parent and kills it on a timeout; an install child survives its parent's exit
+  while a normal run's child does not (the Windows tests run in CI there).
+- [server/internal/hub/hub_test.go](../../server/internal/hub/hub_test.go) - `TestSelfUpdate*`: 202,
+  every problem code with `Retry-After`, browser headers refused, schema and the 1 KiB limit.
+- [web/src/screens/Update.test.tsx](../../web/src/screens/Update.test.tsx) - Stop and Restart hidden while
+  installing, the approval line.
 - [server/internal/proc/proc_windows_test.go](../../server/internal/proc/proc_windows_test.go) -
   `TestStopGUIClosesWindows`: the test app's window (`--window`, or `--window-hidden` for a hidden
   one) closes on WM_CLOSE and Stop returns well before the grace period with exit code 0. The test app

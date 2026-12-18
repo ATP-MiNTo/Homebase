@@ -64,6 +64,12 @@ export function ApprovalDialog({ app, onClose }: ApprovalDialogProps) {
             of the command above.
           </p>
         ) : null}
+        {app.desktopUpdate ? (
+          <p>
+            Can replace its own program with updates it verifies itself. HomeBase restarts it after
+            the install.
+          </p>
+        ) : null}
         <Meta label="Address">{app.direct ? `Own port ${app.port ?? ''}` : app.address}</Meta>
         {app.notifications ? (
           <>

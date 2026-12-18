@@ -13,7 +13,8 @@ change to the id, origin, start command for this OS, port, desktop path for this
 - `apps.approved_fingerprint` and `apps.approved_at`.
 - `App.fingerprint`: SHA-256 hex of the canonical JSON of `{id, folder, origin, command, port}`
   plus `desktop` (the unexpanded path of the installed desktop build for this OS) when the manifest
-  names one (a Windows, macOS or Linux path, whichever is this OS), and `notifications: {accepts, webhook, from}` when the manifest has that block, in that
+  names one (a Windows, macOS or Linux path, whichever is this OS), `desktop_update: true` right after it when the
+  app has such a path and `desktop.update` is `"homebase"`, and `notifications: {accepts, webhook, from}` when the manifest has that block, in that
   order (each left out when absent, so an app without them keeps the fingerprint it had before), where `folder` is the
   absolute cleaned path of the app folder, so a different folder with the same id, origin and
   command is not approved. Adding `folder` invalidated approvals stored before it (acceptable
@@ -57,13 +58,17 @@ None.
 - A changed allow-list, type list or webhook needs approval again, so a pull cannot widen who may
   notify an app without the owner seeing it. An app that is not approved is not a receiver
   ([notifications.md](notifications.md)).
+- The approval dialog says "Can replace its own program with updates it verifies itself. HomeBase
+  restarts it after the install." when `App.desktopUpdate` is true, so the opt-in is seen before it is
+  approved. Adding or removing the key needs approval again. The update route re-checks the approval
+  when it is called, and again before the install run starts.
 - The fingerprint covers the command and the desktop path for the current OS only, so approving on one OS does not
   approve another OS's command.
 
 ## Tests
 
 - [server/internal/approval/approval_test.go](../../server/internal/approval/approval_test.go) - includes
-  pinned hashes of an input without `desktop`
+  pinned hashes of an input without `desktop` or `desktop_update`, `TestFingerprintDesktopUpdate`
 - [server/internal/supervisor/manager_test.go](../../server/internal/supervisor/manager_test.go)
 - [server/internal/api/apps_test.go](../../server/internal/api/apps_test.go)
 - [web/src/screens/Home.test.tsx](../../web/src/screens/Home.test.tsx)

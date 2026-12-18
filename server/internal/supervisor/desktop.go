@@ -17,6 +17,9 @@ type runMode string
 const (
 	modeSource  runMode = "source"
 	modeDesktop runMode = "desktop"
+	// modeInstall is the program run with --install-update. It is only ever stored on runs and
+	// held by a run during an install; an app's card never shows it.
+	modeInstall runMode = "install"
 )
 
 // chooseMode is the whole decision. A desktop run needs a desktop path in the manifest for this

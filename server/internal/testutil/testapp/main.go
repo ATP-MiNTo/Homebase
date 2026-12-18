@@ -31,12 +31,19 @@ func main() {
 	openPath := flag.String("open-path", "", "serve POST on this path: the signed open call of an app with its own sign-in")
 	window := flag.Bool("window", false, "Windows only: create an app window and helper windows; exit 0 when the app window gets WM_CLOSE, 3 when a helper does")
 	windowHidden := flag.Bool("window-hidden", false, "Windows only: like --window, with the app window hidden")
+	installUpdate := flag.Bool("install-update", false, "install mode: print a line, optionally start a long-lived child (TESTAPP_INSTALL_CHILD), exit with TESTAPP_INSTALL_EXIT")
+	sleepFor := flag.Duration("sleep-for", 0, "sleep this long, then exit")
 	flag.Parse()
 
 	// TESTAPP_EXIT sets --exit from the environment, for a run whose arguments the test does not
 	// control (a desktop build is always started with exactly --port N).
 	if v, err := strconv.Atoi(os.Getenv("TESTAPP_EXIT")); err == nil {
 		*exit = v
+	}
+
+	// TESTAPP_DELAY sets --delay the same way.
+	if d, err := time.ParseDuration(os.Getenv("TESTAPP_DELAY")); err == nil {
+		*delay = d
 	}
 
 	fmt.Println("testapp starting")
@@ -49,6 +56,16 @@ func main() {
 	fmt.Println("HOMEBASE_HUB_URL=" + os.Getenv("HOMEBASE_HUB_URL"))
 	if os.Getenv("HOMEBASE_HUB_TOKEN") != "" {
 		fmt.Println("hub token set")
+	}
+	if os.Getenv("HOMEBASE_DESKTOP_UPDATE") != "" {
+		fmt.Println("HOMEBASE_DESKTOP_UPDATE=" + os.Getenv("HOMEBASE_DESKTOP_UPDATE"))
+	}
+	if *sleepFor > 0 {
+		time.Sleep(*sleepFor)
+		return
+	}
+	if *installUpdate {
+		runInstall()
 	}
 	if *window || *windowHidden {
 		if err := startWindow(!*windowHidden); err != nil {
@@ -159,4 +176,23 @@ func openHandler(token string, now func() time.Time) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"path":"/signed-in#t=abc"}`)
 	}
+}
+
+// runInstall is install mode, the stand-in for an app that runs its installer: it prints one line,
+// optionally leaves a child that outlives it (TESTAPP_INSTALL_CHILD, a duration, like an installer
+// that keeps running after the program exits), and exits with TESTAPP_INSTALL_EXIT (default 0).
+func runInstall() {
+	fmt.Println("installing")
+	if v := os.Getenv("TESTAPP_INSTALL_CHILD"); v != "" {
+		self, _ := os.Executable()
+		// No output pipes, so the parent's exit does not wait for the child.
+		c := exec.Command(self, "--sleep-for", v) //nolint:gosec // test helper runs itself
+		if err := c.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(3)
+		}
+		fmt.Println("install child pid " + strconv.Itoa(c.Process.Pid))
+	}
+	code, _ := strconv.Atoi(os.Getenv("TESTAPP_INSTALL_EXIT"))
+	os.Exit(code)
 }

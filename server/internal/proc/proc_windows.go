@@ -3,6 +3,7 @@ package proc
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os/exec"
 	"strconv"
 	"sync"
@@ -21,9 +22,25 @@ var (
 type tree struct {
 	mu  sync.Mutex
 	job windows.Handle
-	pid int
-	gui bool
+	// port is the I/O completion port of an install run's job; it hears when the job is empty.
+	port windows.Handle
+	pid  int
+	gui  bool
 }
+
+// jobAssociateCompletionPort is JOBOBJECT_ASSOCIATE_COMPLETION_PORT, which x/sys does not define.
+type jobAssociateCompletionPort struct {
+	CompletionKey  uintptr
+	CompletionPort windows.Handle
+}
+
+const (
+	// jobObjectMsgActiveProcessZero is JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO: no process is left in
+	// the job.
+	jobObjectMsgActiveProcessZero = 4
+	// jobKey tags the messages of the job on the completion port.
+	jobKey = 1
+)
 
 func (p *Process) start() error {
 	// Suspended until it is inside the job, so no child can start outside it.
@@ -43,34 +60,50 @@ func (p *Process) start() error {
 	if err != nil {
 		return fail(fmt.Errorf("create job: %w", err))
 	}
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
-		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
-			LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-		},
+	var port windows.Handle
+	if p.install {
+		// The one job without KILL_ON_JOB_CLOSE and without breakaway flags: the installer and
+		// its helpers stay in it and may outlive HomeBase. A completion port tells when it is empty.
+		if port, err = associatePort(job); err != nil {
+			_ = windows.CloseHandle(job)
+			return fail(err)
+		}
+	} else {
+		info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
+			BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
+				LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+			},
+		}
+		if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+			uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+			_ = windows.CloseHandle(job)
+			return fail(fmt.Errorf("set job limits: %w", err))
+		}
 	}
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+	closeJob := func() {
 		_ = windows.CloseHandle(job)
-		return fail(fmt.Errorf("set job limits: %w", err))
+		if port != 0 {
+			_ = windows.CloseHandle(port)
+		}
 	}
 	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|
 		windows.PROCESS_SUSPEND_RESUME|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid)) //nolint:gosec // pid from the OS
 	if err != nil {
-		_ = windows.CloseHandle(job)
+		closeJob()
 		return fail(fmt.Errorf("open process: %w", err))
 	}
 	defer func() { _ = windows.CloseHandle(h) }()
 	if err := windows.AssignProcessToJobObject(job, h); err != nil {
-		_ = windows.CloseHandle(job)
+		closeJob()
 		return fail(fmt.Errorf("assign job: %w", err))
 	}
 	if r, _, _ := ntResumeProcess.Call(uintptr(h)); r != 0 {
 		_ = windows.TerminateJobObject(job, 1)
-		_ = windows.CloseHandle(job)
+		closeJob()
 		return fail(fmt.Errorf("resume process: NTSTATUS 0x%x", r))
 	}
 	p.PID, p.Group = pid, int64(pid)
-	p.tree = tree{job: job, pid: pid, gui: p.gui}
+	p.tree = tree{job: job, port: port, pid: pid, gui: p.gui}
 	p.StartTime, _ = processStartTime(h)
 	return nil
 }
@@ -171,13 +204,66 @@ func (t *tree) kill() {
 	}
 }
 
-// release closes the job. KILL_ON_JOB_CLOSE ends any child still in it.
+// release closes the job. KILL_ON_JOB_CLOSE ends any child still in it, except in an install
+// run's job, which has no such flag.
 func (t *tree) release() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.job != 0 {
 		_ = windows.CloseHandle(t.job)
 		t.job = 0
+	}
+	if t.port != 0 {
+		_ = windows.CloseHandle(t.port)
+		t.port = 0
+	}
+}
+
+// associatePort makes a completion port that receives the job's messages.
+func associatePort(job windows.Handle) (windows.Handle, error) {
+	port, err := windows.CreateIoCompletionPort(windows.InvalidHandle, 0, 0, 1)
+	if err != nil {
+		return 0, fmt.Errorf("create completion port: %w", err)
+	}
+	assoc := jobAssociateCompletionPort{CompletionKey: jobKey, CompletionPort: port}
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectAssociateCompletionPortInformation,
+		uintptr(unsafe.Pointer(&assoc)), uint32(unsafe.Sizeof(assoc))); err != nil {
+		_ = windows.CloseHandle(port)
+		return 0, fmt.Errorf("associate completion port: %w", err)
+	}
+	return port, nil
+}
+
+// waitEmpty blocks on the job's completion port until it reports that no process is left in the
+// job, or timeout passes. The message is queued when the last process ends, so it is not missed
+// when the job emptied before the wait began. There is no polling.
+func (t *tree) waitEmpty(timeout time.Duration) bool {
+	t.mu.Lock()
+	port := t.port
+	t.mu.Unlock()
+	if port == 0 {
+		return true
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		left := time.Until(deadline)
+		if left <= 0 {
+			return false
+		}
+		var msg uint32
+		var key uintptr
+		var ov *windows.Overlapped
+		ms := uint32(min(left.Milliseconds()+1, math.MaxInt32)) //nolint:gosec // bounded above
+		err := windows.GetQueuedCompletionStatus(port, &msg, &key, &ov, ms)
+		switch {
+		case err == nil:
+			if key == jobKey && msg == jobObjectMsgActiveProcessZero {
+				return true
+			}
+		case errors.Is(err, windows.WAIT_TIMEOUT):
+		default:
+			return false
+		}
 	}
 }
 

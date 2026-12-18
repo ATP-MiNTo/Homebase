@@ -10,6 +10,8 @@ that died are found at start and can be stopped from the page.
 
 ## Data model
 
+- An install run (`runs.mode` `install`, see [desktop-apps.md](desktop-apps.md)) is a run like the others
+  and is listed by `Running()`.
 - `runs` rows without `ended_at` are the candidates for leftovers. Each carries its `mode`;
   `Orphan.mode` (`source` or `desktop`) is optional in the API and the page writes
   "<folder> (desktop app)" for a desktop leftover.
@@ -48,6 +50,11 @@ None.
 - A pid is trusted only with its stored start time, so a reused pid is never stopped.
 - A leftover desktop app is ended like any other: SIGTERM then SIGKILL on Unix, `taskkill /T /F` on
   Windows, with no WM_CLOSE (its window cannot be asked once HomeBase has lost the run).
+- `StopAll` does not stop an install run: it waits for it, up to what is left of its 10-minute limit
+  (`Manager.QuitLimit`). `run` adds that time to the stop and wait timeouts, and the tray adds it to
+  "Stop all apps" (`Config.StopExtra`), so quitting during an install does not cut it short. The quit
+  dialog has no new text. If HomeBase still ends first, the install run keeps going, and the next start
+  leaves it alone while its process is alive (`scanOrphans`).
 - On Windows the Job Object ends the whole tree when HomeBase dies, so leftovers are rare there.
 
 ## Tests

@@ -114,3 +114,23 @@ func TestFingerprintDesktop(t *testing.T) {
 		t.Fatalf("order: %s", b)
 	}
 }
+
+func TestFingerprintDesktopUpdate(t *testing.T) {
+	base := Input{ID: "a", Folder: "/apps/a", Origin: "o", Command: []string{"sh", "start.sh"}, Desktop: "/opt/A/a"}
+	on := base
+	on.DesktopUpdate = true
+	if Fingerprint(base) == Fingerprint(on) {
+		t.Fatal("opting in does not change the fingerprint")
+	}
+	b, _ := json.Marshal(base)
+	if strings.Contains(string(b), "desktop_update") {
+		t.Fatalf("false is not omitted: %s", b)
+	}
+	// Desktop and its update flag sit before notifications.
+	on.Notifications = &Notifications{Accepts: []string{"x"}, Webhook: "/n", From: []string{"b"}}
+	b, _ = json.Marshal(on)
+	d, u, n := strings.Index(string(b), `"desktop"`), strings.Index(string(b), `"desktop_update"`), strings.Index(string(b), `"notifications"`)
+	if d < 0 || u < d || n < u {
+		t.Fatalf("order: %s", b)
+	}
+}

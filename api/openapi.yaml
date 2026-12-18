@@ -486,6 +486,12 @@ components:
           type: boolean
           description: True when that file was found at the last scan or start. A start then runs the desktop build.
         runMode: { $ref: '#/components/schemas/RunMode' }
+        desktopUpdate:
+          type: boolean
+          description: True when the approved-to-be manifest opts in to installing updates through HomeBase (desktop.update) and names a desktop build for this OS. The approval screen says so.
+        installing:
+          type: boolean
+          description: True while an update install is pending or running for this app. Stop and Restart are refused then.
     AppNotifications:
       type: object
       additionalProperties: false

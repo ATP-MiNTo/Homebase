@@ -277,7 +277,7 @@ type desktopRig struct {
 
 const winPath = `%LOCALAPPDATA%\Programs\Illusion\illusion.exe`
 
-func newDesktopRig(t *testing.T, install bool) *desktopRig {
+func newDesktopRig(t *testing.T, install bool, mutate ...func(*Config)) *desktopRig {
 	t.Helper()
 	d := &desktopRig{git: &countingGit{}, tools: &countingTools{}, root: t.TempDir()}
 	d.exe = filepath.Join(d.root, "Programs", "Illusion", "illusion.exe")
@@ -287,6 +287,9 @@ func newDesktopRig(t *testing.T, install bool) *desktopRig {
 	d.rig = newRig(t, func(c *Config) {
 		c.GOOS, c.Git, c.Tools = "windows", d.git, d.tools
 		c.Desktop = DesktopEnv{Getenv: func(string) string { return d.root }}
+		for _, f := range mutate {
+			f(c)
+		}
 	})
 	return d
 }
@@ -315,11 +318,17 @@ func (d *desktopRig) install(t *testing.T) {
 
 func (d *desktopRig) add(t *testing.T, id, desktop string) {
 	t.Helper()
+	d.addWith(t, id, desktop, false)
+}
+
+// addWith is add for an app that may opt in to installing its updates through HomeBase.
+func (d *desktopRig) addWith(t *testing.T, id, desktop string, update bool) {
+	t.Helper()
 	cmd := []string{testutil.TestApp(t), "--exit", "9"}
 	e := registry.Entry{Folder: id, HasManifest: true, Origin: "https://github.com/o/" + id + ".git",
 		Manifest: &manifest.Manifest{Protocol: 1, ID: id, Name: "App " + id, Branch: "main", Health: "/",
 			Start:    manifest.Start{Unix: cmd, Windows: cmd},
-			Desktop:  manifest.Desktop{Windows: desktop},
+			Desktop:  manifest.Desktop{Windows: desktop, Update: update},
 			Requires: []manifest.Requirement{{Tool: "go"}}}}
 	if err := os.MkdirAll(filepath.Join(d.apps, id), 0o700); err != nil {
 		t.Fatal(err)

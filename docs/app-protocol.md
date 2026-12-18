@@ -163,13 +163,17 @@ build" is the installed program.
 "desktop": {
   "windows": "%LOCALAPPDATA%\\My App\\My App.exe",
   "macos": "/Applications/My App.app/Contents/MacOS/My App",
-  "linux": "/usr/bin/my-app"
+  "linux": "/usr/bin/my-app",
+  "update": "homebase"
 }
 ```
 
 Use the real installed paths: check each one after installing the build.
 
-At least one key is required. Any other key makes the app invalid. A key for another OS is ignored.
+At least one of `windows`, `macos` and `linux` is required. `update` is optional and its only accepted
+value is the string `"homebase"` (see "Updating the program"); it is not a path, so `{"update":
+"homebase"}` alone is invalid. Any other key makes the app invalid, and so does any other value or
+type of `update`. A key for another OS is ignored.
 Every path has at most 260 characters (`windows`) or 512 (`macos`, `linux`), is valid UTF-8, and has no
 control or invisible characters. Prefixes are exact; there is no other variable and no other `~`
 expansion (`%ProgramFiles(x86)%` and `~user/` are not accepted).
@@ -190,7 +194,9 @@ following links it is still inside the install folder its path starts in. Otherw
 back to a source run.
 
 The path is part of the approval, for the OS HomeBase runs on. The owner sees "Runs the installed
-program at <path>" and approves again when it changes.
+program at <path>" and approves again when it changes. So is `update`, when the app has a path for
+this OS: the owner then also sees "Can replace its own program with updates it verifies itself.
+HomeBase restarts it after the install." and approves again when the key is added or removed.
 
 ### Where common packagers install
 
@@ -212,8 +218,9 @@ The program is started without a shell, with the app folder (the clone) as its w
 exactly one argument pair, `--port N`. It never gets `--no-browser` and never the manifest's `start`
 arguments. Its environment is HomeBase's, without any `HOMEBASE*` variable, plus `HOMEBASE=1`,
 `HOMEBASE_URL` and, when the app gets a hub token, `HOMEBASE_HUB_URL` and `HOMEBASE_HUB_TOKEN`
-(section 3 says what they mean). Its stdout and stderr go to the app's log in HomeBase, as for a source
-run, so never print a secret.
+(section 3 says what they mean). When the approved manifest has `"update": "homebase"`, it also gets
+`HOMEBASE_DESKTOP_UPDATE=1`. No source run and no install run gets that variable. Its stdout and
+stderr go to the app's log in HomeBase, as for a source run, so never print a secret.
 
 ### Port and health
 
@@ -250,10 +257,77 @@ so prefer no fixed `port`.
 
 ### Updating the program
 
-HomeBase never updates or installs the desktop build. Guidance, not enforced: when `HOMEBASE=1`, do not
-install an update or restart the program from inside it, because a restart ends the run HomeBase is
-watching and loses the hub token. Checking for an update and telling the user is fine. Install updates
-when the program was not started by HomeBase.
+HomeBase never downloads, checks or installs an update. The app owns its updater, its installer and
+its keys. Without the opt-in below, do not install an update or restart the program from inside it
+when `HOMEBASE=1`, because a restart ends the run HomeBase is watching and loses the hub token; checking
+for an update and telling the user is fine. With the opt-in, the app can ask HomeBase to run its
+installer mode. Source runs are unchanged: they update through git on every Start.
+
+1. **Opt-in.** `"desktop": { "update": "homebase", ... }`, part of the approval. HomeBase then sets
+   `HOMEBASE_DESKTOP_UPDATE=1` on the app's desktop runs. Without it the route below answers 403.
+2. **Request.** After the app has its update saved and verified, it sends
+   `POST /hub/v1/self/update` with `{"version": "1.2.3"}` ([notifications-protocol.md](notifications-protocol.md)
+   has the route, its limits and its errors). The version is digits and dots, at most 32 characters,
+   and is only shown to the owner. Any answer other than 202 means "not now": keep the update and ask
+   again on a later start. After 202 the app is stopped at once, so finish saving first.
+3. **Stop.** HomeBase stops the run as for Stop (section "Stop and close"): handle the close and exit.
+4. **Install run.** When the program has exited, HomeBase runs the approved program with exactly one
+   argument, `--install-update`, the app folder as working directory, no `--port`, no hub token, no
+   `HOMEBASE_DESKTOP_UPDATE` and no shell. On Windows it runs in a fresh job object that does not end
+   its processes when HomeBase exits, with no breakaway; on macOS and Linux in its own process group.
+   Its output goes to the app's log.
+5. **Install mode rules.** No window, no server, no network, no credential store opened, no user
+   scripts, plugins or shell commands, no relaunch by the installer, no admin prompt (a permission
+   failure is a failure code). Take the single-instance lock first and exit 75 when another copy is
+   open. Write a few fixed log lines, never paths from the network, release notes or secrets.
+6. **Exit codes in install mode.**
+
+   | Code | Meaning | HomeBase then |
+   |---|---|---|
+   | `0` | The install ran, or was handed to an installer | Starts the app normally |
+   | `76` | Nothing to install, or the saved file does not verify | Starts the app normally |
+   | `75` | Already open, nothing touched | Starts nothing; shows the "already open" message |
+   | other | Failed before anything was installed | Failed, "The update did not install (code N)." with the last log lines; starts nothing |
+
+7. **HomeBase waits for the whole tree.** After the program exits, HomeBase waits until the job or
+   process group is empty, up to 10 minutes. The program's own exit is never the end of the install,
+   because many installers close the running program before they copy files. So the program may start an
+   installer and exit at once, or wait for it if it can; both work. After 10 minutes HomeBase ends the
+   tree and shows Failed, "The update did not finish in 10 minutes."
+8. **After the tree is empty.** On 0 or 76 HomeBase starts the app through the normal desktop launch
+   (new port, new hub token). If the program file is missing or unusable then, the card shows Failed,
+   "The program is missing after the update.", and HomeBase does not fall back to a source run.
+9. **The app reports its own result.** HomeBase cannot know whether an installer succeeded. The app
+   decides on its next start, for example by comparing its version with the saved update, and shows
+   what is new or offers the update again.
+10. **While it installs.** The card shows Updating, "Installing update 1.2.3". Stop and Restart are
+    refused (the page hides them); the install ends by itself. Quit waits for it, up to what is left of
+    the 10 minutes. HomeBase starts at most one install run per app every 10 minutes (kept in memory), and
+    one request per run. If HomeBase itself ends during an install, the install run keeps going, and the
+    next HomeBase leaves it alone while its process is alive.
+
+HomeBase writes "install requested" and "install finished" to its own log with the app id, the version
+and the exit code, so the owner can see when a program changed.
+
+#### Security rules for app builders
+
+The contract has to be safe for apps that hold credentials and for apps that may run shell commands
+later. HomeBase enforces its half; these are the rules for the app's half.
+
+| Risk | Rule |
+|---|---|
+| A web page or another app triggers an update | Send the request from the native side, with the bearer token of the running app. The route refuses requests with `Origin` or `Sec-Fetch-Site`, acts only on the caller and has no app id in the request. Never expose the request to page JavaScript |
+| The request steers what runs | Send only a version string. No path, URL, argument or environment comes from the app: HomeBase runs only the approved path with the fixed argument `--install-update`, without a shell |
+| Restart loops | One update per run and at most one install run per app every 10 minutes. Do not ask again at once after a 409 or 429 |
+| Secrets reach the installer | The install run gets no hub token and no port. Start the installer with a minimal environment and never pass your own credentials, tokens or config to it |
+| A tampered installer runs | Verify the installer's signature with a key built into the program. Write the verified bytes to the app's own per-user folder (never the shared temp folder), verify again right before launch, and start it by absolute path, without a shell, with fixed arguments. HomeBase never handles installer bytes, keys or release URLs |
+| Install mode does more than install | Do nothing beyond rule 5. Log fixed lines only |
+| An elevated installer escapes the job | Per-user installs only. An installer that asks for elevation is outside the contract |
+| A HomeBase crash leaves a process running | Only the install run's job lacks the end-on-close limit, so only the approved program and its installer can outlive HomeBase. Normal runs end with HomeBase |
+
+The approval covers the path, not the file's contents, which is already true of desktop mode. For an app
+that holds credentials, trust in an update rests on the app's own signing key. Keep that key out of the
+repository and out of CI logs, and prefer an offline or hardware-held key.
 
 ### Notifications
 
@@ -269,4 +343,5 @@ not from the page JavaScript in the webview.
 
 A HomeBase from before this field refuses a `homebase.json` with a `desktop` object (unknown field) and
 lists the app as invalid. A HomeBase from before 0.14.0 refuses the `linux` key the same way, so use it
-only with 0.14.0 or later.
+only with 0.14.0 or later. A HomeBase from before 0.15.0 refuses
+`desktop.update` the same way (unknown key), so use it only with 0.15.0 or later.

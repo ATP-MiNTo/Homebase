@@ -282,6 +282,24 @@ func TestParseDesktop(t *testing.T) {
 	}
 }
 
+func TestParseDesktopUpdate(t *testing.T) {
+	cases := []struct {
+		in     string
+		update bool
+	}{
+		{`{"linux":"/usr/bin/a"}`, false},
+		{`{"linux":"/usr/bin/a","update":null}`, false},
+		{`{"linux":"/usr/bin/a","update":"homebase"}`, true},
+		{`{"windows":"%ProgramFiles%\\a.exe","update":"homebase"}`, true},
+	}
+	for _, c := range cases {
+		m, err := Parse(withDesktop(c.in))
+		if err != nil || m.Desktop.Update != c.update {
+			t.Errorf("%s: %+v %v", c.in, m.Desktop, err)
+		}
+	}
+}
+
 func TestParseDesktopErrors(t *testing.T) {
 	long := strings.Repeat("a", 250)
 	cases := []struct{ name, in, field, code string }{
@@ -289,6 +307,12 @@ func TestParseDesktopErrors(t *testing.T) {
 		{"unknown key", `{"freebsd":"/usr/bin/a"}`, "freebsd", CodeUnknownField},
 		{"not an object", `"x"`, "desktop", CodeType},
 		{"windows type", `{"windows":3}`, "desktop.windows", CodeType},
+		{"update only", `{"update":"homebase"}`, "desktop", CodeDesktop},
+		{"update wrong value", `{"linux":"/usr/bin/a","update":"yes"}`, "desktop.update", CodeDesktop},
+		{"update case", `{"linux":"/usr/bin/a","update":"HomeBase"}`, "desktop.update", CodeDesktop},
+		{"update true", `{"linux":"/usr/bin/a","update":true}`, "desktop.update", CodeDesktop},
+		{"update object", `{"linux":"/usr/bin/a","update":{}}`, "desktop.update", CodeDesktop},
+		{"update number", `{"linux":"/usr/bin/a","update":1}`, "desktop.update", CodeDesktop},
 		{"win no prefix", `{"windows":"C:\\Program Files\\a.exe"}`, "desktop.windows", CodeDesktop},
 		{"win other var", `{"windows":"%APPDATA%\\Programs\\a.exe"}`, "desktop.windows", CodeDesktop},
 		{"win localappdata other var", `{"windows":"%LOCALAPPDATA%\\%TEMP%\\a.exe"}`, "desktop.windows", CodeDesktop},

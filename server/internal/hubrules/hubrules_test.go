@@ -182,3 +182,14 @@ func TestValidOpenPath(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateTooSoonError(t *testing.T) {
+	for wait, want := range map[time.Duration]string{
+		90*time.Second + time.Millisecond: "an update was installed for this app a few minutes ago; try again in 1m30s",
+		time.Second:                       "an update was installed for this app a few minutes ago; try again in 1s",
+	} {
+		if got := (&UpdateTooSoonError{Wait: wait}).Error(); got != want {
+			t.Errorf("Error() = %q, want %q", got, want)
+		}
+	}
+}

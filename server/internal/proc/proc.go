@@ -27,6 +27,12 @@ type Spec struct {
 	// GUI says the program has top-level windows and may have no console. On Windows, Stop then
 	// asks its windows to close first (WM_CLOSE). Other systems ignore it: SIGTERM already works.
 	GUI bool
+	// Install marks the run of an app's installer mode (--install-update). The installer may
+	// replace the program and start a helper that outlives it, and it must survive a crash of
+	// HomeBase, so this run differs from every other: on Windows its job has no
+	// KILL_ON_JOB_CLOSE and is kept after the direct child exits, on Linux the child has no
+	// Pdeathsig. The caller must call WaitTree, which releases the job.
+	Install bool
 }
 
 // Process is a started process tree.
@@ -38,10 +44,11 @@ type Process struct {
 	// StartTime is the OS start time of the direct child, to tell a reused pid apart.
 	StartTime int64
 
-	cmd  *exec.Cmd
-	gui  bool
-	tree tree
-	done chan struct{}
+	cmd     *exec.Cmd
+	gui     bool
+	install bool
+	tree    tree
+	done    chan struct{}
 
 	mu   sync.Mutex
 	code int
@@ -61,7 +68,7 @@ func Start(spec Spec) (*Process, error) {
 	cmd.Stdout = spec.Stdout
 	cmd.Stderr = spec.Stderr
 	cmd.WaitDelay = WaitDelay
-	p := &Process{cmd: cmd, gui: spec.GUI, done: make(chan struct{}), code: ExitUnknown}
+	p := &Process{cmd: cmd, gui: spec.GUI, install: spec.Install, done: make(chan struct{}), code: ExitUnknown}
 	if err := p.start(); err != nil {
 		return nil, err
 	}
@@ -79,7 +86,10 @@ func (p *Process) wait() {
 	if err != nil && !errors.As(err, &exit) && !errors.Is(err, exec.ErrWaitDelay) && code == 0 {
 		code = ExitUnknown
 	}
-	p.tree.release()
+	// An install run keeps its job until WaitTree: the installer may still run in it.
+	if !p.install {
+		p.tree.release()
+	}
 	p.mu.Lock()
 	p.code = code
 	p.mu.Unlock()
@@ -115,4 +125,17 @@ func (p *Process) Stop(grace time.Duration) {
 	}
 	p.tree.kill()
 	<-p.done
+}
+
+// WaitTree waits until the direct child has exited and every process it started is gone, for at
+// most timeout. It returns true when the tree became empty in time. On a timeout it ends the
+// tree and returns false. Afterwards it releases the job, so call it once, for an install run.
+func (p *Process) WaitTree(timeout time.Duration) bool {
+	<-p.done
+	empty := p.tree.waitEmpty(timeout)
+	if !empty {
+		p.tree.kill()
+	}
+	p.tree.release()
+	return empty
 }

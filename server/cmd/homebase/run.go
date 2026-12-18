@@ -199,7 +199,7 @@ func run(ctx context.Context, o options, e env) (runErr error) {
 		return fmt.Errorf("load apps: %w", err)
 	}
 	hub.SetSnapshot(apps.LogSnapshot)
-	notifier := notifyhub.New(notifyhub.Config{Store: db, Apps: apps, Tokens: hubTokens, Publisher: hub, Notices: news,
+	notifier := notifyhub.New(notifyhub.Config{Store: db, Apps: apps, Updater: apps, Tokens: hubTokens, Publisher: hub, Notices: news,
 		Log: log, Clock: e.clock, Rand: e.rand})
 	apps.SetObserver(notifier)
 	// Deferred before stopApps, so it runs after every app stopped and before the database closes:
@@ -213,10 +213,12 @@ func run(ctx context.Context, o options, e env) (runErr error) {
 	var stopOnce sync.Once
 	stopApps := func() {
 		stopOnce.Do(func() {
-			stopCtx, cancel := context.WithTimeout(context.Background(), 2*supervisor.StopGrace)
+			// An install run is waited for, up to what is left of its limit.
+			extra := apps.QuitLimit()
+			stopCtx, cancel := context.WithTimeout(context.Background(), 2*supervisor.StopGrace+extra)
 			defer cancel()
 			apps.StopAll(stopCtx)
-			apps.Wait(5 * time.Second)
+			apps.Wait(5*time.Second + extra)
 		})
 	}
 	defer stopApps()
@@ -283,6 +285,7 @@ func run(ctx context.Context, o options, e env) (runErr error) {
 		Quit:        quit,
 		Log:         log,
 		StopTimeout: 2 * supervisor.StopGrace,
+		StopExtra:   apps.QuitLimit,
 	})
 	defer waitTray()
 	openPage(launchURL(launcher.Current()), o, e)

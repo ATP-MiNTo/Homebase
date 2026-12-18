@@ -255,3 +255,71 @@ func TestMigrateRunModeFromVersionTwo(t *testing.T) {
 		t.Fatal("an unknown mode must be refused by the CHECK")
 	}
 }
+
+func TestMigrateRunModeInstallFromVersionThree(t *testing.T) {
+	clock := testutil.NewClock()
+	path := filepath.Join(t.TempDir(), "data.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`); err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"0001_init.sql", "0002_hub.sql", "0003_run_mode.sql"} {
+		body, err := os.ReadFile(filepath.Join("migrations", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(body)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO schema_migrations (version, applied_at) VALUES (?, 1)`, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{
+		`INSERT INTO apps (folder, first_seen_at) VALUES ('old', 1)`,
+		`INSERT INTO runs (app_folder, pid, port, started_at, mode, exit_code) VALUES ('old', 7, 5000, 100, 'desktop', 3)`,
+		`INSERT INTO runs (app_folder, pid, port, started_at) VALUES ('old', 8, 5001, 200)`,
+		`DELETE FROM runs WHERE pid = 8`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+
+	s, err := store.Open(path, clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	ctx := context.Background()
+	runs, err := s.ListRuns(ctx, "old")
+	if err != nil || len(runs) != 1 || runs[0].Mode != "desktop" || runs[0].ID != 1 || runs[0].ExitCode == nil || *runs[0].ExitCode != 3 {
+		t.Fatalf("old run: %+v %v", runs, err)
+	}
+	// The id counter survives the rebuild: id 2 was used before and is not given again.
+	id, err := s.InsertRun(ctx, store.Run{Folder: "old", PID: 9, Port: 0, StartedAt: clock.Now(), Mode: "install"})
+	if err != nil || id != 3 {
+		t.Fatalf("install run: id %d %v", id, err)
+	}
+	latest, err := s.LatestRuns(ctx)
+	if err != nil || latest["old"].Mode != "install" {
+		t.Fatalf("latest: %+v %v", latest, err)
+	}
+	if _, err := s.InsertRun(ctx, store.Run{Folder: "old", PID: 9, Port: 1, StartedAt: clock.Now(), Mode: "other"}); err == nil {
+		t.Fatal("an unknown mode must be refused by the CHECK")
+	}
+	_ = s.Close()
+	chk, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer chk.Close()
+	var n int
+	if err := chk.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN ('runs_app_started', 'runs_ended')`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("indexes: %d %v", n, err)
+	}
+}

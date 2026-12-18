@@ -40,7 +40,18 @@ const (
 	codeNotAllowed     = "hub_sender_not_allowed"
 	codeNoReceivers    = "hub_no_receivers"
 	codeInboxFull      = "hub_inbox_full"
+
+	codeNotDesktopRun    = "hub_not_desktop_run"
+	codeUpdateNotAllowed = "hub_update_not_approved"
+	codeRunNotReady      = "hub_run_not_ready"
+	codeUpdateRunning    = "hub_update_in_progress"
+	codeUpdateTooSoon    = "hub_update_too_soon"
 )
+
+// maxUpdateBody is the largest body of POST /hub/v1/self/update: it holds one short version.
+const maxUpdateBody = 1 << 10
+
+const updatePath = Prefix + "self/update"
 
 type appKey struct{}
 
@@ -66,6 +77,10 @@ func (s *Service) Handler() (http.Handler, error) {
 			if status == http.StatusInternalServerError {
 				s.cfg.Log.ErrorContext(r.Context(), "hub handler failed", "err", err)
 			}
+			var soon *hubrules.UpdateTooSoonError
+			if errors.As(err, &soon) {
+				w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(soon.Wait.Seconds())))))
+			}
 			mw.WriteProblemField(w, status, code, detail, field)
 		},
 	})
@@ -79,6 +94,7 @@ func (s *Service) Handler() (http.Handler, error) {
 		refuseBrowsers,
 		s.authenticate,
 		s.limitRate(),
+		limitBody(updatePath, maxUpdateBody),
 		validate,
 	), nil
 }
@@ -146,6 +162,26 @@ func (s *Service) limitRate() func(http.Handler) http.Handler {
 	}
 }
 
+// limitBody gives the requests for path a smaller body limit than the 64 KiB of every other
+// route. It runs before the validator reads the body, and answers the same 413 as the global
+// limit.
+func limitBody(path string, limit int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != path {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if r.ContentLength > limit {
+				mw.WriteProblem(w, http.StatusRequestEntityTooLarge, mw.CodeBodyTooLarge, "")
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func callerOf(ctx context.Context) string {
 	app, _ := ctx.Value(appKey{}).(string)
 	return app
@@ -154,7 +190,18 @@ func callerOf(ctx context.Context) string {
 // problemOf maps the service's errors to a problem.
 func problemOf(err error) (status int, code, detail, field string) {
 	var fe *hubrules.FieldError
+	var soon *hubrules.UpdateTooSoonError
 	switch {
+	case errors.Is(err, hubrules.ErrNotDesktopRun):
+		return http.StatusConflict, codeNotDesktopRun, err.Error(), ""
+	case errors.Is(err, hubrules.ErrUpdateNotApproved):
+		return http.StatusForbidden, codeUpdateNotAllowed, err.Error(), ""
+	case errors.Is(err, hubrules.ErrRunNotReady):
+		return http.StatusConflict, codeRunNotReady, err.Error(), ""
+	case errors.Is(err, hubrules.ErrUpdateInProgress):
+		return http.StatusConflict, codeUpdateRunning, err.Error(), ""
+	case errors.As(err, &soon):
+		return http.StatusTooManyRequests, codeUpdateTooSoon, err.Error(), ""
 	case errors.As(err, &fe):
 		return http.StatusUnprocessableEntity, codeInvalidMessage, fe.Message, fe.Field
 	case errors.Is(err, hubrules.ErrSameApp):
@@ -246,4 +293,17 @@ func (h *handlers) AckInbox(ctx context.Context, req gen.AckInboxRequestObject) 
 		done = []string{}
 	}
 	return gen.AckInbox200JSONResponse{Acknowledged: done}, nil
+}
+
+func (h *handlers) UpdateSelf(ctx context.Context, req gen.UpdateSelfRequestObject) (gen.UpdateSelfResponseObject, error) {
+	if req.Body == nil {
+		return nil, &hubrules.FieldError{Field: "version", Message: "is required"}
+	}
+	if h.s.cfg.Updater == nil {
+		return nil, hubrules.ErrNotDesktopRun
+	}
+	if err := h.s.cfg.Updater.RequestSelfUpdate(callerOf(ctx), req.Body.Version); err != nil {
+		return nil, err
+	}
+	return gen.UpdateSelf202Response{}, nil
 }

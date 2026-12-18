@@ -31,6 +31,9 @@ func (m *Manager) viewRuntime(a *app, v *gen.App) {
 	if a.run != nil && a.run.commit != "" {
 		v.Commit = ptr(a.run.commit)
 	}
+	if a.installing {
+		v.Installing = ptr(true)
+	}
 	if a.lastMode != "" {
 		v.RunMode = ptr(gen.RunMode(a.lastMode))
 	}
@@ -243,10 +246,14 @@ func (m *Manager) scanOrphans(ctx context.Context) error {
 	}
 	var gone []int64
 	for _, r := range open {
-		if proc.Alive(r.PID, r.ProcStartTime) {
-			m.orphans = append(m.orphans, r)
-		} else {
+		switch {
+		case !proc.Alive(r.PID, r.ProcStartTime):
 			gone = append(gone, r.ID)
+		case r.Mode == string(modeInstall):
+			// An install run is meant to outlive HomeBase: it is neither listed as a leftover nor
+			// stopped, and its run stays open until a later start finds it gone.
+		default:
+			m.orphans = append(m.orphans, r)
 		}
 	}
 	return m.cfg.Store.EndRuns(ctx, gone, m.cfg.Clock())

@@ -425,12 +425,12 @@ func TestOrphansFromAnEarlierRun(t *testing.T) {
 
 func TestAppEnvDropsHomeBaseVariables(t *testing.T) {
 	base := []string{"PATH=/bin", "HOMEBASE_GIT_TOKEN=x", "homebase_url=y", "HOMEBASE_HUB_TOKEN=old", "HOMEBASE=0", "HOMEBASEX=1"}
-	got := appEnv(base, "http://a.localhost:4300", "")
+	got := appEnv(base, "http://a.localhost:4300", "", false)
 	want := "PATH=/bin HOMEBASEX=1 HOMEBASE=1 HOMEBASE_URL=http://a.localhost:4300"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("%v", got)
 	}
-	got = appEnv(base, "http://a.localhost:4300", "tok")
+	got = appEnv(base, "http://a.localhost:4300", "tok", false)
 	want += " HOMEBASE_HUB_URL=http://127.0.0.1:4300/hub/v1 HOMEBASE_HUB_TOKEN=tok"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("%v", got)

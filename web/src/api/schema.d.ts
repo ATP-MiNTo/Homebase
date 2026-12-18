@@ -528,6 +528,10 @@ export interface components {
             /** @description True when that file was found at the last scan or start. A start then runs the desktop build. */
             desktopAvailable?: boolean;
             runMode?: components["schemas"]["RunMode"];
+            /** @description True when the approved-to-be manifest opts in to installing updates through HomeBase (desktop.update) and names a desktop build for this OS. The approval screen says so. */
+            desktopUpdate?: boolean;
+            /** @description True while an update install is pending or running for this app. Stop and Restart are refused then. */
+            installing?: boolean;
         };
         AppNotifications: {
             accepts: string[];

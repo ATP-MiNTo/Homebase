@@ -61,7 +61,12 @@ flowchart LR
 - Only `gitops` runs git, only `supervisor` and `proc` start or stop processes, only `store`
   touches SQLite, only `auth` and `github` call out, through `netguard`. The one other caller is
   `hub`, and it calls only the loopback port of an app HomeBase started (webhooks, and the `open`
-  path of apps with their own sign-in link).
+  path of apps with their own sign-in link). The hub also calls the supervisor in-process, through a
+  small interface, for `POST /hub/v1/self/update`; it never starts or stops a process itself.
+- A normal run's job object (Windows) has `KILL_ON_JOB_CLOSE`, so HomeBase's death ends the tree.
+  The install run of a desktop app that updates through HomeBase is the one job without it: only the
+  approved program and its installer can outlive HomeBase, and the supervisor waits for the whole
+  tree (up to 10 minutes) before it starts the app again.
 - The hub is for apps, not the browser: `/hub/v1` answers on `127.0.0.1:4300` to a per-run bearer
   token and refuses requests with `Origin` or `Sec-Fetch-Site`. The GitHub token never reaches an
   app; an app's own hub token is the only HomeBase secret it gets.
@@ -90,6 +95,6 @@ flowchart LR
 | Settings | [features/settings.md](features/settings.md) | Built |
 | Notifications between apps | [features/notifications.md](features/notifications.md) | Built |
 | Open apps with their own sign-in | [features/open-sign-in.md](features/open-sign-in.md) | Built |
-| Desktop mode (installed desktop builds) | [features/desktop-apps.md](features/desktop-apps.md) | Built |
+| Desktop mode (installed desktop builds, and their updates through HomeBase) | [features/desktop-apps.md](features/desktop-apps.md) | Built |
 | Tray icon | [features/tray.md](features/tray.md) | Built |
 | Start at login | [features/start-at-login.md](features/start-at-login.md) | Built |
