@@ -30,7 +30,7 @@ A tab opened later is not a user click, and browsers block it. The tab shows Hom
 - [server/internal/proc](../../server/internal/proc) - `Start` in a process group (Unix,
   `Setpgid`, Linux `Pdeathsig`) or a Job Object (Windows: created suspended, assigned, resumed
   with `NtResumeProcess`), `Process.Stop` (SIGTERM or CTRL_BREAK, 10 s, then kill the group or
-  job; for a `GUI` program on Windows WM_CLOSE to its windows first, CTRL_BREAK when it has none), `StartTime`, `Alive`, `StopGroup`, `PortHolder`.
+  job; for a `GUI` program on Windows WM_CLOSE to its app windows first, CTRL_BREAK when it has none), `StartTime`, `Alive`, `StopGroup`, `PortHolder`.
 - [server/internal/tools/tools.go](../../server/internal/tools/tools.go) - cached tool versions,
   `Check` against `requires`, detected again once when a check fails.
 - [server/internal/supervisor/lifecycle.go](../../server/internal/supervisor/lifecycle.go) -

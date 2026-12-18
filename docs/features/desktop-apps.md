@@ -71,9 +71,10 @@ program has its own window and updates itself. HomeBase does not install the pro
    Health, ready and exit handling are the same as for a source run: `GET http://127.0.0.1:N<health>`
    at once and every second (2 s timeout, no redirects), a status below 500 is ready, and a program
    not ready after 10 minutes is stopped and fails. Its stdout and stderr go to the app's log. `spawn`
-   sets `proc.Spec.GUI`. Stop on Windows posts WM_CLOSE to the program's top-level windows
-   (`EnumWindows`, `PostMessageW`), waits up to the grace period (10 s), then kills the job. A program
-   with no top-level window is not given the grace period: CTRL_BREAK is tried and, when that call
+   sets `proc.Spec.GUI`. Stop on Windows posts WM_CLOSE to the program's app windows
+   (`EnumWindows`, `PostMessageW`), waits up to the grace period (10 s), then kills the job. App windows
+   are its visible top-level windows with no owner and without `WS_EX_TOOLWINDOW`, or the hidden ones
+   when none is visible. A program with no app window is not given the grace period: CTRL_BREAK is tried and, when that call
    fails (usual for a GUI program), the job is killed at once. On macOS and Linux Stop sends SIGTERM
    to the process group and SIGKILL after the grace period.
    One-time port retry: as for a source run, when another program takes the port before the app is
@@ -121,8 +122,11 @@ None. A desktop run makes no `git fetch`.
 - No update outcome other than `desktop_app`, and no "Run last working version" offer, for a desktop
   run; the stored last working commit is left as it was.
 - A GUI program has no console, so CTRL_BREAK cannot reach it; WM_CLOSE is the way a window is asked
-  to end. A window that ignores it is killed with the job after the grace period. With no top-level
+  to end. A window that ignores it is killed with the job after the grace period. With no app
   window the job is killed at once.
+- Stop never closes a program's helper windows (owned windows and tool windows). Tauri quits through a
+  message to its tool window "Tao Thread Event Target", so closing that one leaves the program hanging
+  until the kill.
 - Leftover desktop runs are ended by pid: SIGTERM then SIGKILL on Unix, `taskkill /T /F` on Windows,
   with no WM_CLOSE. Quit uses the normal Stop path ([quit.md](quit.md)).
 - HomeBase never updates or installs the desktop build. An app that is run by HomeBase
@@ -145,8 +149,9 @@ None. A desktop run makes no `git fetch`.
   already-open handoff (exit 75 and 0, not for exit 3, not for a source run that exits 0), the run
   mode surviving a restart.
 - [server/internal/proc/proc_windows_test.go](../../server/internal/proc/proc_windows_test.go) -
-  `TestStopGUIClosesWindows`: the test app's hidden window (`--window`) closes on WM_CLOSE and Stop
-  returns well before the grace period with exit code 0. Runs on Windows only; CI covers it there.
+  `TestStopGUIClosesWindows`: the test app's window (`--window`, or `--window-hidden` for a hidden
+  one) closes on WM_CLOSE and Stop returns well before the grace period with exit code 0. The test app
+  exits with code 3 when a helper window is closed. Runs on Windows only; CI covers it there.
 - [server/internal/store/store_test.go](../../server/internal/store/store_test.go) - migration to
   `runs.mode`.
 - [web/src/screens/Run.test.tsx](../../web/src/screens/Run.test.tsx),
