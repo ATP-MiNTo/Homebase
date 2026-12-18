@@ -327,7 +327,9 @@ func TestInstallWithMissingProgramAfterwards(t *testing.T) {
 		t.Fatal(err)
 	}
 	i.waitLog(t, "install child pid")
-	if err := os.Remove(i.exe); err != nil {
+	// The install child still runs from this exe and Windows cannot delete a running
+	// executable, but it can rename one in the same folder. The desktop path no longer matches.
+	if err := os.Rename(i.exe, i.exe+".old"); err != nil {
 		t.Fatal(err)
 	}
 	a := i.wait(t, "illusion", gen.Failed)
