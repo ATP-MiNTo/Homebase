@@ -94,8 +94,11 @@ The page posts GitHub's `error` with the state, so a cancelled sign-in still spe
   `Password for 'https://x-access-token@github.com': `; look-alike hosts, other ports and `http://`
   get nothing. Every git command runs with `core.hooksPath` pointing at an empty directory
   (`<data dir>/no-hooks`) and `core.fsmonitor=false`. A command that holds the token, or that
-  runs hardened, also gets `http.proxy`, `http.sslCAInfo` empty, `http.sslVerify=true`,
-  `gc.auto=0` and `maintenance.auto=false`. It also gets
+  runs hardened, also gets `http.proxy` empty, `http.sslVerify=true`,
+  `gc.auto=0` and `maintenance.auto=false`. It does not override `http.sslCAInfo`, so git keeps
+  the system and global CA setup (on Windows, Git for Windows' CA bundle) to verify github.com;
+  a repository-local `http.sslCAInfo` or `http.<url>.sslCAInfo` is refused by the allowlist below.
+  It also gets
   `protocol.allow=never` with only `protocol.https.allow=always`, `credential.useHttpPath=false`,
   `submodule.recurse=false`, `fetch.recurseSubmodules=false` and `--no-recurse-submodules`.
 - An app folder's `.git/config` is untrusted (a folder dropped into the apps folder). Before a
@@ -140,7 +143,7 @@ The page posts GitHub's `error` with the state, so a cancelled sign-in still spe
   `git clone` with progress, no token off GitHub. `tokenallow_test.go`: the allowlist table, and a
   real-git fetch in a repository with `url.ext::...insteadOf` that runs nothing and warns, a fetch
   that uses the checked URL despite a `.git/remotes/origin` file, no git in a folder whose `.git`
-  is a file, an SSH origin with an unlisted key that is blocked without a fetch, and no fsmonitor or hook run by any gitops command.
+  is a file, an SSH origin with an unlisted key that is blocked without a fetch, and no fsmonitor or hook run by any gitops command. `TestTokenAllowed` also refuses repository `http.sslCAInfo` keys. `ca_test.go` (`TestHardenedKeepsGlobalCAInfo`): hardened and token commands keep the user's global `http.sslCAInfo`.
 - [server/internal/api/github_test.go](../../server/internal/api/github_test.go) - endpoints,
   error codes and the callback's shape checks.
 - [web/src/screens/GitHub.test.tsx](../../web/src/screens/GitHub.test.tsx) - Settings section,

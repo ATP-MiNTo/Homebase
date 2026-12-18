@@ -40,6 +40,8 @@ func TestTokenAllowed(t *testing.T) {
 		{"insteadOf", list(append(clean, "url.ext::sh -c x.insteadof", "https://github.com/")...), "", false, "url.ext::sh -c x.insteadof"},
 		{"ext allowed", list(append(clean, "protocol.ext.allow", "always")...), "", false, "protocol.ext.allow"},
 		{"scoped proxy", list(append(clean, "http.https://github.com/.proxy", "http://evil")...), "", false, "http.https://github.com/.proxy"},
+		{"repo CA file", list(append(clean, "http.sslCAInfo", "/tmp/evil.pem")...), "", false, "http.sslcainfo"},
+		{"scoped CA file", list(append(clean, "http.https://github.com/.sslCAInfo", "/tmp/evil.pem")...), "", false, "http.https://github.com/.sslcainfo"},
 		{"remote proxy", list(append(clean, "remote.origin.proxy", "http://evil")...), "", false, "remote.origin.proxy"},
 		{"uploadpack", list(append(clean, "remote.origin.uploadpack", "x")...), "", false, "remote.origin.uploadpack"},
 		{"ssh command", list(append(clean, "core.sshcommand", "x")...), "", false, "core.sshcommand"},

@@ -113,13 +113,17 @@ func (g *Git) noHooksPath() string {
 }
 
 // authConfig is set on every hardened or token command, so repository config cannot turn on a
-// maintenance job, nor point git at another proxy, CA, transport or submodule. The repository's own
+// maintenance job, nor point git at another proxy, transport or submodule. The repository's own
 // config is checked first (tokenAllowed); this is the second layer. Git's -c http.* settings do
 // not beat URL-scoped keys (http.<url>.*), so the allowlist read is the real protection there.
+// http.sslCAInfo is deliberately not set: a repository-local http.sslCAInfo or
+// http.<url>.sslCAInfo is refused by that allowlist before any token command, and the system and
+// global config is the user's own setup (on Windows, Git for Windows' CA bundle), which git must
+// keep using to verify github.com. An empty value made git load no CA at all and every fetch fail.
 var authConfig = []string{
 	"-c", "credential.helper=", // no helper saves the token; askpass answers the prompt
 	"-c", "credential.useHttpPath=false",
-	"-c", "http.sslVerify=true", "-c", "http.proxy=", "-c", "http.sslCAInfo=",
+	"-c", "http.sslVerify=true", "-c", "http.proxy=",
 	"-c", "gc.auto=0", "-c", "maintenance.auto=false",
 	"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ext.allow=never",
 	"-c", "protocol.file.allow=never", "-c", "protocol.ssh.allow=never", "-c", "protocol.git.allow=never",

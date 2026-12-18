@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1] - 2026-12-17
+
+- Fixed: on Windows, every app start skipped its update because `git fetch` failed with a
+  certificate error. HomeBase no longer overrides git's CA setting, so git keeps using its own
+  certificate bundle to verify github.com. A CA setting inside an app's own repository is still
+  refused before the GitHub token is offered.
+
 ## [0.14.0] - 2026-12-17
 
 - Desktop mode now works on Linux. An app can name its installed desktop build in `desktop.linux`:
