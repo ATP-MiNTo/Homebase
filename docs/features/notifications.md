@@ -137,6 +137,12 @@ client: `POST` to an app's `open` path when the owner opens it, with the same si
 - Bodies are at most 64 KiB, `application/json`, validated against `api/hub-openapi.yaml` with
   `additionalProperties: false`. A sender cannot set `from`.
 - Per-app rate limit: 10 requests per second, burst 30; 429 with `Retry-After`.
+- `POST /hub/v1/self/update` is the one route that acts on the app's own run
+  ([desktop-apps.md](desktop-apps.md)): body at most 1 KiB (413 before the schema), `version` digits and
+  dots up to 32 characters, nothing else. The hub calls `Manager.RequestSelfUpdate` through the
+  `Updater` interface in `hub.Config`, in-process; it never starts or stops a process. It maps the
+  supervisor's errors: 409 `hub_not_desktop_run`, 403 `hub_update_not_approved`, 409 `hub_run_not_ready`,
+  409 `hub_update_in_progress`, 429 `hub_update_too_soon` with `Retry-After`.
 - Receivers are approved apps with a unique id; the notifications block is part of the fingerprint,
   so a changed allow-list, type list or webhook needs approval again.
 - Tokens exist only in memory and in the environment of the run they belong to; a token ends with
@@ -156,6 +162,8 @@ client: `POST` to an app's `open` path when the owner opens it, with the same si
   page never polls.
 
 ## Tests
+
+- [server/internal/hub/hub_test.go](../../server/internal/hub/hub_test.go) - also `TestSelfUpdate*`
 
 - [server/internal/hubrules/hubrules_test.go](../../server/internal/hubrules/hubrules_test.go)
 - [server/internal/manifest/manifest_test.go](../../server/internal/manifest/manifest_test.go)

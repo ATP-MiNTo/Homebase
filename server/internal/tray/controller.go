@@ -61,6 +61,9 @@ type Config struct {
 	Resubscribe time.Duration
 	// StopTimeout bounds "Stop all apps".
 	StopTimeout time.Duration
+	// StopExtra is added to StopTimeout, read when "Stop all apps" is clicked: the time an app
+	// still needs to finish installing an update. Nil adds nothing.
+	StopExtra func() time.Duration
 }
 
 // Controller keeps a UI in step with the app list and runs the menu's actions.
@@ -246,7 +249,11 @@ func (c *Controller) stopAll() {
 	}
 	c.stops.Go(func() {
 		defer c.stopping.Store(false)
-		ctx, cancel := context.WithTimeout(context.Background(), c.cfg.StopTimeout)
+		limit := c.cfg.StopTimeout
+		if c.cfg.StopExtra != nil {
+			limit += c.cfg.StopExtra()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		c.cfg.Apps.StopAll(ctx)
 	})

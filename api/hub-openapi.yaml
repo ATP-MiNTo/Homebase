@@ -94,6 +94,20 @@ paths:
                     type: array
                     items: { type: string }
         default: { $ref: '#/components/responses/Problem' }
+  /hub/v1/self/update:
+    post:
+      operationId: updateSelf
+      summary: Ask HomeBase to stop the caller's desktop run, run its approved installer mode and start it again
+      description: Acts only on the caller. Needs a desktop run that is ready, whose approved manifest has desktop.update. The version is shown to the owner; it never selects what runs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateRequest' }
+      responses:
+        '202':
+          description: Accepted. The app is stopped next, so this is the last answer it gets from this run.
+        default: { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
     bearer:
@@ -117,6 +131,15 @@ components:
         status: { type: integer }
         detail: { type: string }
         field: { type: string }
+    UpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          type: string
+          maxLength: 32
+          pattern: '^[0-9]+(\.[0-9]+)*$'
     AppId:
       type: string
       pattern: '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$'

@@ -146,6 +146,11 @@ type Receiver struct {
 	Running bool     `json:"running"`
 }
 
+// UpdateRequest defines model for UpdateRequest.
+type UpdateRequest struct {
+	Version string `json:"version"`
+}
+
 // GetInboxParams defines parameters for GetInbox.
 type GetInboxParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
@@ -163,6 +168,9 @@ type AckInboxJSONRequestBody = AckRequest
 // SendMessageJSONRequestBody defines body for SendMessage for application/json ContentType.
 type SendMessageJSONRequestBody = MessageRequest
 
+// UpdateSelfJSONRequestBody defines body for UpdateSelf for application/json ContentType.
+type UpdateSelfJSONRequestBody = UpdateRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetInbox The caller's messages that were not delivered, oldest first
@@ -177,6 +185,9 @@ type ServerInterface interface {
 	// ListReceivers Apps that accept messages from the caller
 	// (GET /hub/v1/receivers)
 	ListReceivers(w http.ResponseWriter, r *http.Request, params ListReceiversParams)
+	// UpdateSelf Ask HomeBase to stop the caller's desktop run, run its approved installer mode and start it again
+	// (POST /hub/v1/self/update)
+	UpdateSelf(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -273,6 +284,20 @@ func (siw *ServerInterfaceWrapper) ListReceivers(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListReceivers(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateSelf operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSelf(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateSelf(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -406,6 +431,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hub/v1/messages", wrapper.SendMessage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/hub/v1/inbox", wrapper.GetInbox)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hub/v1/inbox/ack", wrapper.AckInbox)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hub/v1/self/update", wrapper.UpdateSelf)
 
 	return m
 }
@@ -574,6 +600,39 @@ func (response ListReceiversdefaultApplicationProblemPlusJSONResponse) VisitList
 	return err
 }
 
+type UpdateSelfRequestObject struct {
+	Body *UpdateSelfJSONRequestBody
+}
+
+type UpdateSelfResponseObject interface {
+	VisitUpdateSelfResponse(w http.ResponseWriter) error
+}
+
+type UpdateSelf202Response struct {
+}
+
+func (response UpdateSelf202Response) VisitUpdateSelfResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type UpdateSelfdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdateSelfdefaultApplicationProblemPlusJSONResponse) VisitUpdateSelfResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetInbox The caller's messages that were not delivered, oldest first
@@ -588,6 +647,9 @@ type StrictServerInterface interface {
 	// ListReceivers Apps that accept messages from the caller
 	// (GET /hub/v1/receivers)
 	ListReceivers(ctx context.Context, request ListReceiversRequestObject) (ListReceiversResponseObject, error)
+	// UpdateSelf Ask HomeBase to stop the caller's desktop run, run its approved installer mode and start it again
+	// (POST /hub/v1/self/update)
+	UpdateSelf(ctx context.Context, request UpdateSelfRequestObject) (UpdateSelfResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -746,39 +808,74 @@ func (sh *strictHandler) ListReceivers(w http.ResponseWriter, r *http.Request, p
 	}
 }
 
+// UpdateSelf operation middleware
+func (sh *strictHandler) UpdateSelf(w http.ResponseWriter, r *http.Request) {
+	var request UpdateSelfRequestObject
+
+	var body UpdateSelfJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateSelf(ctx, request.(UpdateSelfRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateSelf")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateSelfResponseObject); ok {
+		if err := validResponse.VisitUpdateSelfResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"nhU5LE+Ci2Z/6uBRdqZXN4ubxX8DAA==",
+	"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",
+	"ydNUPSFd3axv1v8fAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

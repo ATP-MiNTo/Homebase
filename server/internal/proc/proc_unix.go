@@ -13,7 +13,7 @@ type tree struct {
 }
 
 func (p *Process) start() error {
-	p.cmd.SysProcAttr = sysProcAttr()
+	p.cmd.SysProcAttr = sysProcAttr(p.install)
 	if err := p.cmd.Start(); err != nil {
 		return err
 	}
@@ -29,6 +29,26 @@ func (t *tree) interrupt() error { return syscall.Kill(-t.pgid, syscall.SIGTERM)
 func (t *tree) kill() { _ = syscall.Kill(-t.pgid, syscall.SIGKILL) }
 
 func (t *tree) release() {}
+
+// treePoll is how often waitEmpty looks at the process group.
+const treePoll = 250 * time.Millisecond
+
+// waitEmpty polls the group with signal 0 until no process is left in it (ESRCH) or timeout passes.
+// There is no event to wait for on Unix; a child of a child may be in the group long after the
+// direct child is gone.
+func (t *tree) waitEmpty(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if errors.Is(syscall.Kill(-t.pgid, 0), syscall.ESRCH) {
+			return true
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return false
+		}
+		time.Sleep(min(treePoll, left))
+	}
+}
 
 // StopGroup ends a process group left from an earlier HomeBase run: SIGTERM, then SIGKILL after
 // grace.

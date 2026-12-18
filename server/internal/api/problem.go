@@ -15,6 +15,7 @@ const (
 	codeManifestInvalid   = "manifest_invalid"
 	codeDuplicateID       = "duplicate_id"
 	codeBusy              = "busy"
+	codeInstalling        = "installing"
 	codeNotRunning        = "not_running"
 	codeNoLastGood        = "no_last_good"
 	codeLocalChanges      = "local_changes"

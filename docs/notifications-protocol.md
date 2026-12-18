@@ -200,6 +200,22 @@ curl -sS -X POST "$HOMEBASE_HUB_URL/inbox/ack" \
 `POST /inbox/ack` takes 1 to 200 ids and answers `{"acknowledged": [ids]}` with the ones it marked
 as delivered; ids that are not yours, unknown or already delivered are left out.
 
+### Update the program (desktop apps)
+
+A desktop app whose approved manifest has `desktop.update` can ask HomeBase to install an update of its
+own program ([app-protocol.md](app-protocol.md#updating-the-program)). The route acts only on the caller;
+the request has no app id.
+
+```sh
+curl -sS -X POST "$HOMEBASE_HUB_URL/self/update" \
+  -H "Authorization: Bearer $HOMEBASE_HUB_TOKEN" -H "Content-Type: application/json" \
+  -d '{"version":"1.2.3"}'
+```
+
+`version` is required: digits and dots (`^[0-9]+(\.[0-9]+)*$`), at most 32 characters, no other
+property. It is only shown to the owner. The answer is 202 with no body; the app is stopped next, so
+save everything first. Any other answer means "not now".
+
 ## 7. Errors
 
 Errors are `application/problem+json` with a stable `code` and, when it helps, the `field`.
@@ -211,7 +227,11 @@ Errors are `application/problem+json` with a stable `code` and, when it helps, t
 | 403 | `hub_sender_not_allowed` | The receiver's `from` does not list you |
 | 403 | `bad_origin`, `cross_site` | The request has an `Origin` or `Sec-Fetch-Site` header: browsers cannot call the hub |
 | 404 | `hub_unknown_receiver` | No approved app with this id receives notifications |
-| 413 | `body_too_large` | Body over 64 KiB |
+| 403 | `hub_update_not_approved` | `self/update`: the approved manifest does not have `desktop.update` |
+| 409 | `hub_not_desktop_run` | `self/update`: your run is not a desktop run |
+| 409 | `hub_run_not_ready` | `self/update`: your run has not answered health yet, or is stopping |
+| 409 | `hub_update_in_progress` | `self/update`: an install is already running or pending for you |
+| 413 | `body_too_large` | Body over 64 KiB (1 KiB for `self/update`) |
 | 415 | `unsupported_media_type` | Not `application/json` |
 | 421 | `misdirected_host` | Host is not `127.0.0.1:4300` |
 | 422 | `hub_invalid_message` | A title, body or data rule failed; `field` names it |
@@ -219,13 +239,15 @@ Errors are `application/problem+json` with a stable `code` and, when it helps, t
 | 422 | `hub_type_not_accepted` | The receiver does not accept this `type` |
 | 422 | `hub_no_receivers` | `to` is `*` and no app accepts this from you |
 | 429 | `hub_inbox_full` | The receiver has 500 undelivered messages |
+| 429 | `hub_update_too_soon` | `self/update`: an install run started for you less than 10 minutes ago; wait `Retry-After` seconds |
 | 429 | `rate_limited` | Over 10 requests per second (burst 30); wait `Retry-After` seconds |
 
 ## 8. Limits
 
 | Limit | Value |
 |---|---|
-| Request body | 64 KiB |
+| Request body | 64 KiB (`self/update`: 1 KiB, checked before the schema) |
+| Install runs | One per app every 10 minutes, one request per run |
 | Title, body, data | 200 characters, 4000 characters, 16 KiB |
 | Undelivered messages per receiver | 500 |
 | Rate per app | 10 per second, burst 30 |

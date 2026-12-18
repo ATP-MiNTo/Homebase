@@ -20,7 +20,9 @@ type Notifications struct {
 // messages from other apps, who may send them. A change to any of them needs a new approval, so a
 // different folder with the same id and command is not approved. Desktop is the unexpanded path
 // of the installed desktop build for this OS (for example %LOCALAPPDATA%\A\a.exe or /opt/A/a), so
-// the program HomeBase would run is what the owner approved. Desktop and Notifications are last and
+// the program HomeBase would run is what the owner approved. DesktopUpdate is set only when the app
+// has a desktop path for this OS and opts in to installing its own updates through HomeBase, so the
+// owner approves that power too. Desktop, DesktopUpdate and Notifications are last and
 // omitted when empty, so an app without them keeps the fingerprint it had before the fields existed.
 // The health and open paths are not part of it: they only choose a path on the app's own port.
 type Input struct {
@@ -30,6 +32,7 @@ type Input struct {
 	Command       []string       `json:"command"`
 	Port          int            `json:"port"`
 	Desktop       string         `json:"desktop,omitempty"`
+	DesktopUpdate bool           `json:"desktop_update,omitempty"`
 	Notifications *Notifications `json:"notifications,omitempty"`
 }
 

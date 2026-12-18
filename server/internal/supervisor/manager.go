@@ -17,6 +17,7 @@ import (
 	"github.com/ATP-MiNTo/HomeBase/server/internal/api/gen"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/approval"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/events"
+	"github.com/ATP-MiNTo/HomeBase/server/internal/hubrules"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/manifest"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/proxyrules"
 	"github.com/ATP-MiNTo/HomeBase/server/internal/registry"
@@ -36,6 +37,10 @@ var (
 	ErrNotRunning       = errors.New("the app is not running")
 	ErrNoLastGood       = errors.New("there is no last working version")
 	ErrLocalChanges     = errors.New("the app folder has local changes")
+
+	// ErrInstalling is what Stop and Restart answer while an install is pending or running. It is
+	// the same value RequestSelfUpdate returns for a second request (see package hubrules).
+	ErrInstalling = hubrules.ErrUpdateInProgress
 )
 
 // Store is what the manager keeps in SQLite.
@@ -126,6 +131,9 @@ type Config struct {
 	Desktop DesktopEnv
 
 	HealthInterval, HealthTimeout, HealthLimit, StopGrace time.Duration
+	// InstallLimit bounds an install run and is the pause between two of them for one app;
+	// InstallLimit (10 minutes) when zero.
+	InstallLimit time.Duration
 }
 
 // Manager is the in-memory app list, the only source of GET /api/apps.
@@ -146,6 +154,8 @@ type Manager struct {
 	apps     map[string]*app // by folder
 	rows     map[string]store.App
 	version  int64
+	// installs holds when an install run last started, by app id, for the cooldown.
+	installs map[string]time.Time
 }
 
 type app struct {
@@ -158,6 +168,12 @@ type app struct {
 	lastLines []string
 	update    gen.UpdateOutcome
 	lastRun   string // commit of the last run
+	// installing: an update install is pending (the app is being stopped for it) or running.
+	installing bool
+	// stayStopped is set by StopAll on an app that is installing: this one install ends in
+	// Stopped and the app is not started again. endInstall reads and clears it, and a start clears
+	// it too, so it never reaches a later install.
+	stayStopped bool
 
 	// desktopOK: the desktop build named in the manifest for this OS was found at the last scan,
 	// folder change or Start. Kept here so the list never touches the file system.
@@ -173,7 +189,7 @@ func New(ctx context.Context, cfg Config) (*Manager, error) {
 	for _, d := range []struct {
 		v   *time.Duration
 		def time.Duration
-	}{{&cfg.HealthInterval, HealthInterval}, {&cfg.HealthTimeout, HealthTimeout}, {&cfg.HealthLimit, HealthLimit}, {&cfg.StopGrace, StopGrace}} {
+	}{{&cfg.HealthInterval, HealthInterval}, {&cfg.HealthTimeout, HealthTimeout}, {&cfg.HealthLimit, HealthLimit}, {&cfg.StopGrace, StopGrace}, {&cfg.InstallLimit, InstallLimit}} {
 		if *d.v == 0 {
 			*d.v = d.def
 		}
@@ -194,7 +210,8 @@ func New(ctx context.Context, cfg Config) (*Manager, error) {
 			modes[folder] = runMode(r.Mode)
 		}
 	}
-	m := &Manager{cfg: cfg, ctx: ctx, apps: map[string]*app{}, rows: rows, logs: map[string]*logBuffer{}, modes: modes}
+	m := &Manager{cfg: cfg, ctx: ctx, apps: map[string]*app{}, rows: rows, logs: map[string]*logBuffer{}, modes: modes,
+		installs: map[string]time.Time{}}
 	if err := m.scanOrphans(ctx); err != nil {
 		return nil, err
 	}
@@ -382,11 +399,17 @@ func (m *Manager) fingerprint(a *app) string {
 		folder = abs
 	}
 	in := approval.Input{ID: man.ID, Folder: folder, Origin: a.entry.Origin, Command: m.command(a), Port: man.Port,
-		Desktop: man.Desktop.For(m.cfg.GOOS)}
+		Desktop: man.Desktop.For(m.cfg.GOOS), DesktopUpdate: desktopUpdate(man, m.cfg.GOOS)}
 	if n := man.Notifications; n != nil {
 		in.Notifications = &approval.Notifications{Accepts: n.Accepts, Webhook: n.Webhook, From: n.From}
 	}
 	return approval.Fingerprint(in)
+}
+
+// desktopUpdate: the app has a desktop build for goos and opts in to installing its own updates
+// through HomeBase.
+func desktopUpdate(man *manifest.Manifest, goos string) bool {
+	return man.Desktop.For(goos) != "" && man.Desktop.Update
 }
 
 // listState is the state shown for an app that is not running anything.
@@ -425,6 +448,7 @@ func (m *Manager) view(a *app, counts map[string]int) gen.App {
 		}
 		v.Command = ptr(m.command(a))
 		v.DesktopAvailable = ptr(a.desktopOK)
+		v.DesktopUpdate = ptr(desktopUpdate(man, m.cfg.GOOS))
 		if d := man.Desktop.For(m.cfg.GOOS); d != "" {
 			v.Desktop = ptr(d)
 		}

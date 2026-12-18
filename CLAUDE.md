@@ -6,13 +6,14 @@ A local web page that lists my web app projects and starts any of them in one cl
 
 ## Repo map
 
-Built in 0.12.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
+Built in 0.15.0: M1 (server, page shell, security, scripts, CI), M2 (apps folder, manifest,
 approval, list, settings), M3 (start, stop, health, logs, proxy, quit, leftover apps), M4
 (update on start, rollback), M5 (GitHub sign-in, Add from GitHub, clone) and M6 (e2e fakes,
 Playwright flows), the notification hub that lets apps notify each other (0.8.0), desktop launch
 mode, where an app's installed desktop build runs instead of its start command (0.10.0), the
 tray icon (0.11.0), start at login with a log file (0.12.0), and the status-aware tray icon with a
-notification dot (0.13.0), and Linux desktop builds (0.14.0).
+notification dot (0.13.0), Linux desktop builds (0.14.0), and desktop apps that install their own
+updates through HomeBase (0.15.0).
 RightRoom-3D is not yet on the protocol.
 
 - `api/openapi.yaml` - API contract. Go and TS types are generated from it, never edited by hand.
@@ -86,7 +87,7 @@ pnpm e2e                        # Playwright against the -tags e2e binary (PW_CH
 `manifest`, `approval`, `update`, `proxyrules` and `hubrules` are pure: no network, no file system,
 no processes, no clock. Only `gitops` runs git. Only `supervisor` and `proc` start or stop app
 processes. Only `store` touches SQLite. Only `auth` and `github` make outbound HTTP calls, through
-`netguard`; `hub` also calls out (webhooks and the `open` path), but only to the loopback port of an app HomeBase started. Only `autostart` writes login items (LaunchAgent, autostart entry, Run key). Only `tray` touches the system tray; it calls the supervisor, launcher and `notices` in-process, never the HTTP API. Only `notices` counts new notifications, in memory. `web/src/screens` never call `fetch`; `web/src/ui` never imports from `api/`.
+`netguard`; `hub` also calls out (webhooks and the `open` path), but only to the loopback port of an app HomeBase started, and it calls the supervisor in-process for `self/update`. Only `autostart` writes login items (LaunchAgent, autostart entry, Run key). Only `tray` touches the system tray; it calls the supervisor, launcher and `notices` in-process, never the HTTP API. Only `notices` counts new notifications, in memory. `web/src/screens` never call `fetch`; `web/src/ui` never imports from `api/`.
 
 ## Testing
 

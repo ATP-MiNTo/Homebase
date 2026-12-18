@@ -301,11 +301,14 @@ naming the tool, the needed and the found version, and an install link.
   and the run's own `HOMEBASE_HUB_URL=http://127.0.0.1:4300/hub/v1` and `HOMEBASE_HUB_TOKEN`
   (11.5). The GitHub token never reaches an app; the hub token is the only HomeBase secret it gets.
 - Unix: `Setpgid: true`, so the app and its children share one process group. Linux also sets
-  `Pdeathsig: SIGTERM` on the direct child.
+  `Pdeathsig: SIGTERM` on the direct child. The install run of a desktop app (`proc.Spec.Install`)
+  has no `Pdeathsig`.
 - Windows: the child starts with `CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP`, is assigned to a Job
   Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, then resumed (`NtResumeProcess`), so no child
   can start outside the job. If HomeBase dies, Windows ends the whole
-  tree.
+  tree. The one exception is the install run of a desktop app (`--install-update`, see
+  [features/desktop-apps.md](features/desktop-apps.md)): its job has no `KILL_ON_JOB_CLOSE`, is kept
+  until the tree is empty and reports `JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO` on a completion port.
 - The run is stored (`runs` table) with pid, process group or job, port and commit before the
   health check starts.
 

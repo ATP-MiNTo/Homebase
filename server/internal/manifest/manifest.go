@@ -77,6 +77,9 @@ type Desktop struct {
 	Windows string
 	MacOS   string
 	Linux   string
+	// Update is true when the app installs its own updates through HomeBase (desktop.update is
+	// "homebase"). It does not name a path.
+	Update bool
 }
 
 // For returns the path for goos ("windows", "darwin" or "linux"), "" for any other OS or when the
@@ -164,6 +167,8 @@ type rawDesktop struct {
 	Windows *string `json:"windows"`
 	MacOS   *string `json:"macos"`
 	Linux   *string `json:"linux"`
+	// Update is checked by hand, so a wrong type is manifest_bad_desktop and not manifest_bad_type.
+	Update *json.RawMessage `json:"update"`
 }
 
 type rawNotifications struct {
@@ -333,6 +338,7 @@ const (
 
 func checkDesktop(r *rawDesktop) (Desktop, *Error) {
 	var d Desktop
+	// update is not a path: at least one of the OS keys is still required.
 	if r.Windows == nil && r.MacOS == nil && r.Linux == nil {
 		return d, &Error{Field: "desktop", Code: CodeDesktop, Message: "must name windows, macos, linux or more than one"}
 	}
@@ -353,6 +359,12 @@ func checkDesktop(r *rawDesktop) (Desktop, *Error) {
 			return d, &Error{Field: "desktop.linux", Code: CodeDesktop, Message: "must be /usr/bin/<file>, /opt/<folder>/<file>, ~/.local/bin/<file> or ~/Applications/<file>, with no .., backslash or %, at most 512 characters"}
 		}
 		d.Linux = *r.Linux
+	}
+	if r.Update != nil {
+		if string(*r.Update) != `"homebase"` {
+			return d, &Error{Field: "desktop.update", Code: CodeDesktop, Message: `must be "homebase" or left out`}
+		}
+		d.Update = true
 	}
 	return d, nil
 }

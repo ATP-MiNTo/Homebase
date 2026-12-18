@@ -105,6 +105,10 @@ None. Tool versions run local commands once per HomeBase run.
   quit. The folder's new entry is applied at once (the update flow depends on it) and governs the
   next start.
 
+- A run may be an install run (`--install-update`, desktop apps that opt in): no port, no health check,
+  no hub token, Stop and Restart refused with `ErrInstalling` while it lasts, and `proc` waits for the
+  whole tree. [desktop-apps.md](desktop-apps.md) has the flow.
+
 ## Tests
 
 - [server/internal/proc/proc_test.go](../../server/internal/proc/proc_test.go)

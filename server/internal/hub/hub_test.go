@@ -3,6 +3,7 @@ package hub_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -168,7 +169,34 @@ func (f *fakeNotices) Added(at time.Time, n int) {
 	f.mu.Unlock()
 }
 
+// fakeUpdater records the requests and answers err.
+type fakeUpdater struct {
+	mu   sync.Mutex
+	err  error
+	reqs []string
+}
+
+func (f *fakeUpdater) RequestSelfUpdate(id, version string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reqs = append(f.reqs, id+" "+version)
+	return f.err
+}
+
+func (f *fakeUpdater) set(err error) {
+	f.mu.Lock()
+	f.err = err
+	f.mu.Unlock()
+}
+
+func (f *fakeUpdater) got() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.reqs)
+}
+
 type rig struct {
+	updater *fakeUpdater
 	notices *fakeNotices
 	svc     *hub.Service
 	tokens  *hub.Tokens
@@ -198,9 +226,9 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	r := &rig{notices: &fakeNotices{}, db: db, clock: clock, tokens: hub.NewTokens(&testutil.Rand{}), events: &recorder{},
+	r := &rig{updater: &fakeUpdater{}, notices: &fakeNotices{}, db: db, clock: clock, tokens: hub.NewTokens(&testutil.Rand{}), events: &recorder{},
 		apps: &fakeApps{peers: map[string]hubrules.Peer{}, openers: map[string]opener{}}}
-	r.svc = hub.New(hub.Config{Store: db, Apps: r.apps, Tokens: r.tokens, Publisher: r.events, Notices: r.notices, Log: discard, Clock: clock.Now,
+	r.svc = hub.New(hub.Config{Store: db, Apps: r.apps, Updater: r.updater, Tokens: r.tokens, Publisher: r.events, Notices: r.notices, Log: discard, Clock: clock.Now,
 		Rand: &testutil.Rand{}, Timeout: 2 * time.Second,
 		Sleep: func(ctx context.Context, d time.Duration) bool {
 			r.mu.Lock()
@@ -856,5 +884,123 @@ func TestSendTellsNoticesAfterTheInsert(t *testing.T) {
 	r.send(t, sender, `{"to":"a","type":"alert"}`)
 	if len(r.notices.calls) != 1 {
 		t.Fatalf("%+v", r.notices.calls)
+	}
+}
+
+func (r *rig) update(t *testing.T, token, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return r.do(t, call{method: http.MethodPost, path: "/hub/v1/self/update", body: body, token: token})
+}
+
+func TestSelfUpdateAccepted(t *testing.T) {
+	r := newRig(t)
+	tok := r.tokens.Issue("illusion")
+	w := r.update(t, tok, `{"version":"1.2.3"}`)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	// The app is the token's, never one from the request.
+	if got := r.updater.got(); len(got) != 1 || got[0] != "illusion 1.2.3" {
+		t.Fatalf("requests: %v", got)
+	}
+}
+
+func TestSelfUpdateProblems(t *testing.T) {
+	r := newRig(t)
+	tok := r.tokens.Issue("illusion")
+	for _, c := range []struct {
+		name   string
+		err    error
+		status int
+		code   string
+	}{
+		{"not a desktop run", hubrules.ErrNotDesktopRun, 409, "hub_not_desktop_run"},
+		{"not approved", hubrules.ErrUpdateNotApproved, 403, "hub_update_not_approved"},
+		{"not ready", hubrules.ErrRunNotReady, 409, "hub_run_not_ready"},
+		{"in progress", hubrules.ErrUpdateInProgress, 409, "hub_update_in_progress"},
+		{"too soon", &hubrules.UpdateTooSoonError{Wait: 90*time.Second + time.Millisecond}, 429, "hub_update_too_soon"},
+		{"wrapped", errors.Join(errors.New("x"), hubrules.ErrRunNotReady), 409, "hub_run_not_ready"},
+	} {
+		r.updater.set(c.err)
+		w := r.update(t, tok, `{"version":"1"}`)
+		if w.Code != c.status || !strings.Contains(w.Body.String(), `"code":"`+c.code+`"`) {
+			t.Errorf("%s: %d %s", c.name, w.Code, w.Body)
+		}
+		if retry := w.Header().Get("Retry-After"); (c.status == 429) != (retry != "") || (retry != "" && retry != "91") {
+			t.Errorf("%s: Retry-After %q", c.name, retry)
+		}
+	}
+}
+
+func TestSelfUpdateGuards(t *testing.T) {
+	r := newRig(t)
+	tok := r.tokens.Issue("illusion")
+	ok := `{"version":"1.0"}`
+	for _, c := range []struct {
+		name string
+		c    call
+		want int
+	}{
+		{"no token", call{method: http.MethodPost, path: "/hub/v1/self/update", body: ok}, 401},
+		{"origin", call{method: http.MethodPost, path: "/hub/v1/self/update", body: ok, token: tok, header: map[string]string{"Origin": "http://evil.example"}}, 403},
+		{"sec-fetch-site", call{method: http.MethodPost, path: "/hub/v1/self/update", body: ok, token: tok, header: map[string]string{"Sec-Fetch-Site": "same-site"}}, 403},
+		{"wrong host", call{method: http.MethodPost, path: "/hub/v1/self/update", body: ok, token: tok, host: "homebase.localhost:4300"}, 421},
+		{"wrong content type", call{method: http.MethodPost, path: "/hub/v1/self/update", body: ok, token: tok, header: map[string]string{"Content-Type": "text/plain"}}, 415},
+	} {
+		if w := r.do(t, c.c); w.Code != c.want {
+			t.Errorf("%s: %d %s", c.name, w.Code, w.Body)
+		}
+	}
+	if got := r.updater.got(); len(got) != 0 {
+		t.Fatalf("a refused request reached the updater: %v", got)
+	}
+}
+
+func TestSelfUpdateSchema(t *testing.T) {
+	r := newRig(t)
+	tok := r.tokens.Issue("illusion")
+	for name, body := range map[string]string{
+		"not json":      `{`,
+		"empty":         `{}`,
+		"no digits":     `{"version":"latest"}`,
+		"leading v":     `{"version":"v1.2"}`,
+		"trailing dot":  `{"version":"1."}`,
+		"suffix":        `{"version":"1.2.3-beta"}`,
+		"path":          `{"version":"../1"}`,
+		"too long":      `{"version":"` + strings.Repeat("1", 33) + `"}`,
+		"number":        `{"version":1}`,
+		"extra field":   `{"version":"1","path":"C:\\x.exe"}`,
+		"program given": `{"version":"1","args":["--x"]}`,
+	} {
+		if w := r.update(t, tok, body); w.Code != 400 {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if w := r.update(t, tok, `{"version":"`+strings.Repeat("1", 32)+`"}`); w.Code != 202 {
+		t.Errorf("32 characters: %d %s", w.Code, w.Body)
+	}
+	// Over 1 KiB is refused with 413 before the schema looks at it, while a route with a 64 KiB
+	// limit still takes it.
+	big := `{"version":"1","x":"` + strings.Repeat("a", 2<<10) + `"}`
+	if w := r.update(t, tok, big); w.Code != 413 {
+		t.Errorf("2 KiB body: %d %s", w.Code, w.Body)
+	}
+	if got := r.updater.got(); len(got) != 1 {
+		t.Fatalf("refused requests reached the updater: %v", got)
+	}
+}
+
+func TestSelfUpdateRateLimited(t *testing.T) {
+	r := newRig(t)
+	tok := r.tokens.Issue("illusion")
+	limited := false
+	for range 200 {
+		if r.update(t, tok, `{"version":"1"}`).Code == 429 {
+			limited = true
+			break
+		}
+	}
+	if !limited {
+		t.Fatal("the hub rate limit does not apply to self/update")
 	}
 }

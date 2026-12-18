@@ -279,3 +279,26 @@ func Signature(token, timestamp string, body []byte) string {
 func VerifySignature(token, timestamp string, body []byte, got string) bool {
 	return hmac.Equal([]byte(Signature(token, timestamp, body)), []byte(got))
 }
+
+// Refusals of a self-update request (POST /hub/v1/self/update). The supervisor returns them and
+// the hub maps them to problem codes, so neither package imports the other.
+var (
+	// ErrNotDesktopRun means the caller's run is not a desktop run.
+	ErrNotDesktopRun = errors.New("the caller's run is not a desktop run")
+	// ErrUpdateNotApproved means the approved manifest does not allow updates through HomeBase.
+	ErrUpdateNotApproved = errors.New("the approved manifest does not allow updates through HomeBase")
+	// ErrRunNotReady means the run has not answered health yet, or is stopping.
+	ErrRunNotReady = errors.New("the run has not answered health yet, or is stopping")
+	// ErrUpdateInProgress means an update install is already pending or running for the app.
+	ErrUpdateInProgress = errors.New("an update is installing")
+)
+
+// UpdateTooSoonError says an install run started for this app less than the install limit ago.
+type UpdateTooSoonError struct {
+	// Wait is how long until the next install run may start.
+	Wait time.Duration
+}
+
+func (e *UpdateTooSoonError) Error() string {
+	return "an update was installed for this app a few minutes ago; try again in " + e.Wait.Round(time.Second).String()
+}

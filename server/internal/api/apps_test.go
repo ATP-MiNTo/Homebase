@@ -100,6 +100,7 @@ func TestApproveForgetRevealAndErrors(t *testing.T) {
 	for err, want := range map[error]string{
 		supervisor.ErrFingerprint: "fingerprint_changed", supervisor.ErrUnknownApp: "unknown_app",
 		supervisor.ErrDuplicateID: "duplicate_id", supervisor.ErrBusy: "busy",
+		supervisor.ErrInstalling: "Installing an update. It stops by itself when the install ends.",
 	} {
 		apps.err = err
 		if code, body := post("/api/apps/one/approve", `{"fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`); code < 400 || !strings.Contains(body, want) {

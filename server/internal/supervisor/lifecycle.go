@@ -29,8 +29,11 @@ const (
 	HealthInterval = time.Second
 	HealthTimeout  = 2 * time.Second
 	HealthLimit    = 10 * time.Minute
-	StopGrace      = 10 * time.Second
-	logBatch       = 100 * time.Millisecond
+	// InstallLimit is how long an install run may take, and the pause before the same app may
+	// install again.
+	InstallLimit = 10 * time.Minute
+	StopGrace    = 10 * time.Second
+	logBatch     = 100 * time.Millisecond
 )
 
 // ErrPortBusy is a direct port held by another program.
@@ -50,7 +53,13 @@ type run struct {
 	stopping bool
 	ready    bool
 	timedOut bool
-	done     chan struct{}
+	// install is the version this run was stopped for: when it exits, finish starts the install
+	// run instead of ending the start. The same run then carries the install (mode install) and
+	// ends with it, so done closes once, when the whole update is over.
+	install string
+	// installEnds is when the install run must be over, for QuitLimit; zero before it starts.
+	installEnds time.Time
+	done        chan struct{}
 }
 
 // Start begins an app's start sequence. It returns once the app is accepted; progress goes over
@@ -66,6 +75,9 @@ func (m *Manager) Restart(ctx context.Context, id string) error {
 	var r *run
 	if err == nil {
 		r = a.run
+		if a.installing {
+			err = ErrInstalling
+		}
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -87,6 +99,9 @@ func (m *Manager) Restart(ctx context.Context, id string) error {
 type startOptions struct {
 	noUpdate bool
 	lastGood bool
+	// afterInstall: the start follows an update install. A desktop program that is gone fails
+	// the start; there is no fallback to the start command.
+	afterInstall bool
 }
 
 // begin checks that the app may start and launches it in the background.
@@ -97,16 +112,22 @@ func (m *Manager) begin(id string, opt startOptions) error {
 	if err != nil {
 		return err
 	}
+	return m.beginLocked(a, opt)
+}
+
+// beginLocked is begin for a found app. The caller holds mu.
+func (m *Manager) beginLocked(a *app, opt startOptions) error {
 	if err := m.startable(a); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
+	a.stayStopped = false
 	a.run = &run{man: a.entry.Manifest, cancel: cancel, done: make(chan struct{})}
 	a.state = gen.Building
 	a.message, a.exitCode, a.lastLines, a.update = "", nil, nil, ""
 	// A desktop build never updates through git, so it never shows "Updating". launch looks at
 	// the file again and corrects the state when the build appeared or went away since the scan.
-	desktop := chooseMode(a.entry.Manifest.Desktop.For(m.cfg.GOOS) != "", a.desktopOK, opt.lastGood) == modeDesktop
+	desktop := chooseMode(a.entry.Manifest.Desktop.For(m.cfg.GOOS) != "", a.desktopOK, opt.lastGood) == modeDesktop || opt.afterInstall
 	if !opt.noUpdate && !desktop {
 		a.state = gen.Updating
 	}
@@ -177,6 +198,10 @@ func (m *Manager) launch(ctx context.Context, a *app, opt startOptions) {
 	}
 	if chooseMode(declared, found, opt.lastGood) == modeDesktop {
 		m.launchDesktop(ctx, a, dir, folder, program)
+		return
+	}
+	if opt.afterInstall {
+		m.fail(a, "The program is missing after the update.")
 		return
 	}
 	m.markSource(a, opt)
@@ -439,8 +464,9 @@ func pickPort(man *manifest.Manifest) (int, error) {
 
 // appEnv is HomeBase's environment without HOMEBASE_* variables, plus HOMEBASE and HOMEBASE_URL,
 // and the app's own hub address and token when it has one. The hub token is the only HomeBase
-// secret an app gets.
-func appEnv(base []string, url, hubToken string) []string {
+// secret an app gets. HOMEBASE_DESKTOP_UPDATE=1 says the app may ask HomeBase to install its
+// updates (desktop runs of an approved opt-in only).
+func appEnv(base []string, url, hubToken string, update bool) []string {
 	out := make([]string, 0, len(base)+4)
 	for _, kv := range base {
 		if len(kv) >= 9 && strings.EqualFold(kv[:9], "HOMEBASE_") || strings.HasPrefix(strings.ToUpper(kv), "HOMEBASE=") {
@@ -451,6 +477,9 @@ func appEnv(base []string, url, hubToken string) []string {
 	out = append(out, "HOMEBASE=1", "HOMEBASE_URL="+url)
 	if hubToken != "" {
 		out = append(out, "HOMEBASE_HUB_URL="+hubrules.HubURL, "HOMEBASE_HUB_TOKEN="+hubToken)
+	}
+	if update {
+		out = append(out, "HOMEBASE_DESKTOP_UPDATE=1")
 	}
 	return out
 }
@@ -479,7 +508,7 @@ func (m *Manager) spawn(ctx context.Context, a *app, man *manifest.Manifest, com
 	}
 	p, err := proc.Start(proc.Spec{
 		Path: command[0], Args: args, Dir: dir,
-		Env:    appEnv(os.Environ(), proxyrules.AppAddress(man.ID, man.Port), hubToken),
+		Env:    appEnv(os.Environ(), proxyrules.AppAddress(man.ID, man.Port), hubToken, mode == modeDesktop && desktopUpdate(man, m.cfg.GOOS)),
 		Stdout: stdout, Stderr: stderr,
 		GUI: mode == modeDesktop,
 	})
@@ -562,9 +591,19 @@ func (m *Manager) finish(a *app, r *run, code int, mayRetry bool, retry func()) 
 		retry()
 		return
 	}
+	observer := m.observer
+	if r.install != "" {
+		// The app was stopped for an update: the install run takes over this run, and the app
+		// stays in Updating until it ends.
+		m.startInstall(a, r)
+		m.mu.Unlock()
+		if observer != nil {
+			observer.AppStopped(r.man.ID)
+		}
+		return
+	}
 	a.run = nil
 	a.exitCode = codePtr
-	observer := m.observer
 	switch {
 	case r.timedOut:
 		a.state = gen.Failed
@@ -669,19 +708,21 @@ func (m *Manager) ready(a *app, r *run) {
 		m.rows[folder] = row
 	}
 	observer := m.observer
+	// Copied under the lock: a stop for an update turns this run into the install run.
+	runID, commit, appID := r.id, r.commit, r.man.ID
 	m.bump(events.AppStatus, a)
 	m.mu.Unlock()
 	if observer != nil {
-		observer.AppRunning(r.man.ID)
+		observer.AppRunning(appID)
 	}
 	ctx := context.Background()
-	if r.id != 0 {
-		if err := m.cfg.Store.MarkReady(ctx, r.id, now); err != nil {
+	if runID != 0 {
+		if err := m.cfg.Store.MarkReady(ctx, runID, now); err != nil {
 			m.cfg.Log.Error("mark ready", "err", err)
 		}
 	}
-	if r.commit != "" {
-		if err := m.cfg.Store.SetLastGood(ctx, folder, r.commit); err != nil {
+	if commit != "" {
+		if err := m.cfg.Store.SetLastGood(ctx, folder, commit); err != nil {
 			m.cfg.Log.Error("store last good", "err", err)
 		}
 	}
@@ -716,6 +757,9 @@ func (m *Manager) sendLogs(id string, logs *logBuffer) {
 func (m *Manager) Stop(_ context.Context, id string) error {
 	m.mu.Lock()
 	a, err := m.find(id)
+	if err == nil && a.installing {
+		err = ErrInstalling
+	}
 	m.mu.Unlock()
 	if err != nil {
 		return err
@@ -751,14 +795,22 @@ func (m *Manager) stopApp(a *app) error {
 
 // StopAll stops every app in parallel and waits for them, for quit and shutdown. It goes by the
 // runs, not by manifest ids, so a folder whose manifest changed or broke is stopped too.
+//
+// An install run is not stopped: it replaces the program and ends by itself, within InstallLimit.
+// StopAll waits for it like for the others, bounded by ctx (see QuitLimit).
 func (m *Manager) StopAll(ctx context.Context) {
 	m.mu.Lock()
 	var apps []*app
 	var dones []chan struct{}
 	for _, a := range m.apps {
-		if a.run != nil {
+		if a.run == nil {
+			continue
+		}
+		dones = append(dones, a.run.done)
+		if a.installing {
+			a.stayStopped = true
+		} else {
 			apps = append(apps, a)
-			dones = append(dones, a.run.done)
 		}
 	}
 	m.mu.Unlock()

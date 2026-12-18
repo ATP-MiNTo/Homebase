@@ -20,7 +20,7 @@ type Run struct {
 	Port          int
 	Commit        string
 	UpdateOutcome string
-	Mode          string // "source" or "desktop"; "" is stored as source
+	Mode          string // "source", "desktop" or "install"; "" is stored as source
 	StartedAt     time.Time
 	ReadyAt       time.Time // zero until ready
 	EndedAt       time.Time // zero while running

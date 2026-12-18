@@ -28,6 +28,8 @@ func appError(err error) error {
 		return problem(http.StatusConflict, codeApprovalRequired, err.Error())
 	case errors.Is(err, supervisor.ErrBusy):
 		return problem(http.StatusConflict, codeBusy, err.Error())
+	case errors.Is(err, supervisor.ErrInstalling):
+		return problem(http.StatusConflict, codeInstalling, "Installing an update. It stops by itself when the install ends.")
 	case errors.Is(err, supervisor.ErrNotRunning):
 		return problem(http.StatusConflict, codeNotRunning, err.Error())
 	case errors.Is(err, supervisor.ErrNoLastGood):
